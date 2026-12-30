@@ -1,64 +1,46 @@
-// Skeletor's Bot Builder — storycard v5.
+// Skeletor's Bot Builder, storycard v6.
 //
-// The Hard Rules file is the primary method. The builder stacks the templates
-// the author picks, fills the blanks, and assembles the card around it: the
-// profile, the psychological profile, the secondary characters, the plot
-// engine, the numbered plots, the gated secrets, and the trackers. The rule
-// blocks ship as their own file.
+// This file is the pages: it asks the questions, keeps the answers in the
+// browser, and hands the resolved card to card.js, which puts the text
+// together. The method's own wording lives in templates.js, the questions live
+// in fields.js, and the promo page lives in promo.js.
 
 import {
-  SECTIONS, SECONDARY_FIELDS, PLOT_RUN_RULES, ALWAYS_21, RULE_MENU,
-  LINTS, STYLE_LINTS, TRACKER_HEAD, TRACKER_RULES, TRACKER_KIT,
-  TAG_GROUPS, TAG_LIMIT, TIPSY_WRAP_OPEN, TIPSY_DIVIDER,
-} from "./fields.js?v=f76ff3c9";
-import { PERSONALITY_TYPES, SCENE_TYPES, RULE_BLOCKS } from "./templates.js?v=f76ff3c9";
-import * as HR from "./hardrules.js?v=f76ff3c9";
-import { VENDORS, buildFileRequest } from "./ai.js?v=f76ff3c9";
-import { makeZip, textBytes } from "./zip.js?v=f76ff3c9";
-import { embedCard, toPngBytes } from "./png.js?v=f76ff3c9";
+  SECTIONS, LISTS, LOCKS_MIN, LOCKS_MAX, GREETING_STYLES, BEHAVE, LIES, RULE_MENU,
+  LINTS, STYLE_LINTS, TAG_GROUPS, TAG_LIMIT, TIPSY_WRAP_OPEN, TIPSY_DIVIDER,
+} from "./fields.js?v=00f04f04";
+import { PERSONALITY_TYPES, CNC, FINISHES, KINKS, ALWAYS_21, RULE_BLOCKS } from "./templates.js?v=00f04f04";
+import * as Card from "./card.js?v=00f04f04";
+import * as Promo from "./promo.js?v=00f04f04";
+import { VENDORS, buildFileRequest } from "./ai.js?v=00f04f04";
+import { makeZip, textBytes } from "./zip.js?v=00f04f04";
+import { embedCard, toPngBytes } from "./png.js?v=00f04f04";
 
-const STORE = "skeletor-bot-builder-v5";
-const OLDSTORE = "skeletor-bot-builder-v1";
+const STORE = "skeletor-bot-builder-v6";
+const OLDSTORES = ["skeletor-bot-builder-v5", "skeletor-bot-builder-v1"];
+const NAMESTORE = "skeletor-bot-builder-names";
 const KEYSTORE = "skeletor-bot-builder-key";
 
 function blankCharacter(name = "") {
   return { values: name ? { first_name: name } : {}, enhanced: {}, choice: {} };
 }
 
-const state = load() || {
-  characters: [blankCharacter()],
-  hard: { types: [], scenes: [], ageGap: false, slots: {}, edited: null },
-  secondary: [],
-  embeds: [],
-  plots: [{ title: "", bullets: "" }, { title: "", bullets: "" }],
-  rules: {},
-  narrator: {},
-  trackers: { relationship: true, plots: true },
-  trackerRules: {},
-  trackerStart: {},
-  tipsyHtml: false,
-  tags: {},
-  extraTags: "",
-  meta: { creator: "", version: "" },
-  openingCast: "",
-  ai: { on: false, vendor: "anthropic", model: "", remember: false, instruction: "",
-        baseUrl: "http://localhost:11434/v1" },
-};
-
+const state = load() || {};
 state.characters ||= [blankCharacter()];
 state.characters.forEach((c) => { c.values ||= {}; c.enhanced ||= {}; c.choice ||= {}; });
-state.hard ||= { types: [], scenes: [], ageGap: false, slots: {}, edited: null };
-state.hard.types ||= []; state.hard.scenes ||= []; state.hard.slots ||= {};
-state.secondary ||= [];
-state.embeds ||= [];
-state.plots ||= [];
-while (state.plots.length < 2) state.plots.push({ title: "", bullets: "" });
+state.hard ||= {};
+state.hard.types ||= []; state.hard.finishes ||= []; state.hard.kinks ||= {}; state.hard.choice ||= {};
+state.hard.cnc ??= false; state.hard.edited ??= null;
+state.lists ||= {};
+for (const id of Object.keys(LISTS)) state.lists[id] ||= [];
 state.rules ||= {};
 state.narrator ||= {};
-state.trackers ||= {};
-state.trackerRules ||= {};
-state.trackerStart ||= {};
+state.style ||= "";
+state.promo ||= { on: false };
+state.promo.look ||= Promo.rollLook();
+state.tipsyHtml ??= false;
 state.tags ||= {};
+state.extraTags ||= "";
 state.meta ||= { creator: "", version: "" };
 state.ai ||= { on: false, vendor: "anthropic", model: "", remember: false, instruction: "",
                baseUrl: "http://localhost:11434/v1" };
@@ -74,12 +56,8 @@ let reviewChangedOnly = false;
 let hardEditing = false;
 
 function current() { return state.characters[who] || state.characters[0]; }
-function charName(index) {
-  const c = state.characters[index];
-  if (!c) return `Character ${index + 1}`;
-  return (c.choice?.first_name === "ai" ? c.enhanced.first_name : c.values.first_name) || `Character ${index + 1}`;
-}
-function leadName() { return chosen("first_name", state.characters[0]) || charName(0); }
+function charName(index) { return value(`char.${index}.first_name`).trim() || `Character ${index + 1}`; }
+function leadName() { return charName(0); }
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const el = (tag, cls, text) => {
@@ -119,43 +97,42 @@ function tip(text) {
   mark.onblur = hideTips;
   return mark;
 }
+
 function hideTips() {
   document.querySelectorAll(".tipbubble").forEach((b) => b.remove());
   document.querySelectorAll(".qmark.open").forEach((m) => m.classList.remove("open"));
 }
 
 const TIPS = {
-  bible: "Your character's lore. Raw material only — none of it is printed into the card as written. With AI assist on, this is what the model works from.",
-  hard: "The Hard Rules file. It is the primary method: it governs conduct, the locks, the kinks the GameMaster must use, and the voice line. It is never written from a blank page — it is built from templates.",
+  bible: "The history. It ships as its own file beside the card, and nothing in it is printed into the card as written. With AI assist on, this is what the model works from.",
+  hard: "The Hard Rules. How the character behaves: conduct, pushback, locks, sex, and kinks. No scenario lines.",
   profile: "What a stranger can see. The body, the cover story, likes, dislikes. Nothing about how they behave: the Hard Rules hold that.",
-  psych: "An outside analyst's case assessment. It explains the cause behind behaviour the profile only shows. Nobody in the story can see it, and no secret appears in it.",
-  side: "A secondary character gets the same profile as the lead plus the two fields the Hard Rules would otherwise hold. Minor people stay one-line embeds.",
-  scenario: "The plot engine, then the numbered plots. The engine keeps the world moving on its own; the plots are what the player works through.",
-  secrets: "The facts the character hides. The player earns them through evidence, slips, and contradictions — never a confession.",
-  greeting: "The opening message. First time meeting everybody, one hook at the end, and the filled tracker underneath.",
-  rules: "The rule blocks, shipped as their own file beside the card. Not in the scenario, not in the Hard Rules.",
-  trackers: "The status lines the card keeps under every reply. Few, and each one has to change what the GameMaster does.",
+  psych: "Why the character behaves that way. The Hard Rules say what they do, and this block says why.",
+  cast: "Everybody else in the story, one line each. The AI never uses a person it has no reason to bring in, so each one also says what brings them into a scene.",
+  scenario: "The story paragraph, the plot engine, the World block, and the scenario rules, in that order.",
+  rules: "The rule blocks you pick go inside the card, after the scenario rules.",
+  secrets: "The facts the character hides. The player earns them through evidence, slips, and contradictions, never through a confession.",
+  trackers: "The status lines on top of every reply.",
+  greeting: "The opening message. It starts with the filled tracker.",
   tags: "The tags the sites know. Ten at most on a card.",
-  ai: "Optional. Write everything in plain English, then run Enhance. The model fills what you left blank and offers a version of what you wrote — you pick, field by field.",
-  review: "Your version and the AI's version, side by side. Nothing is replaced — you pick which one exports.",
-  export: "The finished card in the formats the sites ask for: the tipsy txt, the json, the png, and the rules file.",
-  lintflag: "Step 0 runs while you type: no child ages, no pre-adult words, nothing minor-coded. It checks every field, including anything the AI wrote.",
+  promo: "The page the sites show for the card. It never holds a secret.",
+  ai: "Optional. Write everything in plain English, then run Enhance. The model fills what you left blank and offers a version of what you wrote. You pick, field by field.",
+  review: "Your version and the AI's version, side by side. Nothing is replaced. You pick which one exports.",
+  export: "The finished card in every format the sites ask for.",
+  lintflag: "The safety check runs while you type: no child ages, no pre-adult words, nothing minor-coded. It checks every field, including anything the AI wrote.",
 };
 
 /* --------------------------------------------------------------- storage */
 function save() { try { localStorage.setItem(STORE, JSON.stringify(state)); } catch {} }
-function load() {
-  try {
-    const mine = localStorage.getItem(STORE);
-    if (mine) return JSON.parse(mine);
-    // A save from the old method cannot be folded into this one: the fields
-    // are different. It is left where it is, untouched.
-    return null;
-  } catch { return null; }
-}
-function hasOldSave() { try { return !!localStorage.getItem(OLDSTORE); } catch { return false; } }
 
-/* ------------------------------------------------------------ step 0 lint */
+function load() { try { return JSON.parse(localStorage.getItem(STORE)); } catch { return null; } }
+// A save from an older method cannot be folded into this one: the fields are
+// different. It is left where it is, untouched.
+function hasOldSave() { try { return OLDSTORES.some((key) => localStorage.getItem(key)); } catch { return false; } }
+function usedNames() { try { return localStorage.getItem(NAMESTORE) || ""; } catch { return ""; } }
+function setUsedNames(text) { try { localStorage.setItem(NAMESTORE, text); } catch {} }
+
+/* ------------------------------------------------------------ the checks */
 function lintText(text, rules = LINTS) {
   if (!text) return [];
   const hits = [];
@@ -166,6 +143,7 @@ function lintText(text, rules = LINTS) {
   }
   return hits;
 }
+
 function allLintHits(rules = LINTS) {
   const out = [];
   for (const entry of registry()) {
@@ -180,11 +158,10 @@ function allLintHits(rules = LINTS) {
 // Everything fillable in the builder has one key. The steps write through
 // their own state, and Review, the blanks sheet and the AI readback all walk
 // the register, so nothing is left out of any of them.
+//   char.<n>.<field>     every question in SECTIONS
+//   <list>.<n>.<field>   a row the author added: lock, cast, tracker, device
+//   narrator.<slot>      a blank in the Narrator block
 
-function chosen(id, character = current()) {
-  return character.choice[id] === "ai" && character.enhanced[id]
-    ? character.enhanced[id] : character.values[id];
-}
 function aiOut(key) {
   const [kind, ...rest] = key.split(".");
   if (kind === "char") {
@@ -193,6 +170,7 @@ function aiOut(key) {
   }
   return (state.aiOut || {})[key] || "";
 }
+
 function pickAi(key, on) {
   const [kind, ...rest] = key.split(".");
   if (kind === "char") {
@@ -203,6 +181,7 @@ function pickAi(key, on) {
   state.pickAi ||= {};
   state.pickAi[key] = !!on;
 }
+
 function usingAi(key) {
   const [kind, ...rest] = key.split(".");
   if (kind === "char") {
@@ -211,6 +190,7 @@ function usingAi(key) {
   }
   return !!(state.pickAi || {})[key];
 }
+
 function setAi(key, text) {
   const [kind, ...rest] = key.split(".");
   if (kind === "char") {
@@ -222,113 +202,13 @@ function setAi(key, text) {
   state.aiOut[key] = text;
 }
 
-// key -> { label, help, own value, setter }
-function registry() {
-  const out = [];
-  state.characters.forEach((character, index) => {
-    const prefix = state.characters.length > 1 ? `${charName(index)} · ` : "";
-    for (const section of SECTIONS) {
-      for (const [id, label, help, opts = {}] of section.fields) {
-        if (section.id === "scenario" && index > 0) continue;   // one card, one story
-        out.push({
-          key: `char.${index}.${id}`, id, label: prefix + swap(label, character),
-          help: swap(help, character), section: section.title, exported: section.exported,
-          get: () => own(`char.${index}.${id}`),
-          set: (v) => { character.values[id] = v; },
-        });
-      }
-    }
-  });
-  const built = hardBuilt();
-  if (built) {
-    for (const slot of HR.slotsOf(built)) {
-      out.push({
-        key: `hard.${slot.id}`, id: slot.id,
-        label: `Hard Rules ${slot.section === "h" ? "header" : "section " + slot.section} · ${slot.help.slice(0, 60)}`,
-        help: slot.help, section: "Hard Rules", exported: true,
-        // The line the blank sits inside is most of what the answer has to fit.
-        hint: `${slot.help.replace(/\.$/, "")}${slot.context ? `. It goes into this line, so it has to read as part of it: "${slot.context.replace(/<[^<>]*>/g, "…")}"` : ""}`,
-        get: () => state.hard.slots[slot.id] || "",
-        set: (v) => { state.hard.slots[slot.id] = v; },
-      });
-    }
-  }
-  state.secondary.forEach((person, index) => {
-    for (const [id, label, help] of SECONDARY_FIELDS)
-      out.push({
-        key: `second.${index}.${id}`, id, label: `${person.first_name || `Secondary ${index + 1}`} · ${label}`,
-        help, section: "Secondary characters", exported: true,
-        get: () => person[id] || "",
-        set: (v) => { person[id] = v; },
-      });
-  });
-  state.embeds.forEach((value, index) => {
-    out.push({
-      key: `embed.${index}`, id: `embed${index}`, label: `Embed ${index + 1}`,
-      help: "One line: name, age, gender, appearance tags, then a sentence or two.",
-      section: "NPC embeds", exported: true,
-      get: () => state.embeds[index] || "",
-      set: (v) => { state.embeds[index] = v; },
-    });
-  });
-  state.plots.forEach((plot, index) => {
-    out.push({
-      key: `plot.${index}.title`, id: `plot${index}title`, label: `Plot ${index + 1} · title`,
-      help: "What this plot is called.", section: "The plots", exported: true,
-      get: () => plot.title || "", set: (v) => { plot.title = v; },
-    });
-    out.push({
-      key: `plot.${index}.bullets`, id: `plot${index}bullets`, label: `Plot ${index + 1} · bullets`,
-      help: "Four to nine bullets, one fact each, one per line. The last one starts \"This plot ends when\" and names an event the GameMaster can see in the scene.",
-      section: "The plots", exported: true,
-      get: () => plot.bullets || "", set: (v) => { plot.bullets = v; },
-    });
-  });
-  for (const tracker of liveTrackers()) {
-    if (tracker.rule) continue;                       // fixed wording
-    out.push({
-      key: `trackrule.${tracker.id}`, id: `trackrule_${tracker.id}`,
-      label: `${tracker.name} tracker · update rule`, help: tracker.ruleHelp || "",
-      section: "Trackers", exported: true,
-      get: () => state.trackerRules[tracker.id] || "",
-      set: (v) => { state.trackerRules[tracker.id] = v; },
-    });
-  }
-  if (state.rules.narrator) {
-    for (const [id, label, help] of RULE_MENU.find((r) => r.id === "narrator").slots)
-      out.push({
-        key: `narrator.${id}`, id: `narrator_${id}`, label: `Narrator · ${label}`, help,
-        section: "Rules file", exported: true,
-        get: () => state.narrator[id] || "", set: (v) => { state.narrator[id] = v; },
-      });
-  }
-  out.push({
-    key: "cast.opening", id: "openingCast", label: "Who is in the opening scene",
-    help: "One stat line per character in the scene, in the tracker format.",
-    section: "Greeting", exported: true,
-    get: () => state.openingCast || "", set: (v) => { state.openingCast = v; },
-  });
-  return out;
-}
-
-const byKey = () => Object.fromEntries(registry().map((e) => [e.key, e]));
-
 // What the author themselves wrote, straight out of the state the step keeps.
-// Reading it this way means nothing has to walk the whole register.
 function own(key) {
-  const parts = key.split(".");
-  const [kind, a, b] = parts;
-  switch (kind) {
-    case "char": return (state.characters[Number(a)] || {}).values?.[b] || "";
-    case "hard": return state.hard.slots[parts.slice(1).join(".")] || "";
-    case "second": return (state.secondary[Number(a)] || {})[b] || "";
-    case "embed": return state.embeds[Number(a)] || "";
-    case "plot": return (state.plots[Number(a)] || {})[b] || "";
-    case "trackrule": return state.trackerRules[a] || "";
-    case "narrator": return state.narrator[a] || "";
-    case "cast": return state.openingCast || "";
-    default: return "";
-  }
+  const [kind, a, b] = key.split(".");
+  if (kind === "char") return (state.characters[Number(a)] || {}).values?.[b] || "";
+  if (LISTS[kind]) return (state.lists[kind][Number(a)] || {})[b] || "";
+  if (kind === "narrator") return state.narrator[a] || "";
+  return "";
 }
 
 // What exports: the AI version where it is picked, otherwise what they wrote.
@@ -336,378 +216,229 @@ function value(key) {
   return usingAi(key) && aiOut(key) ? aiOut(key) : own(key);
 }
 
-/* ------------------------------------------------------------ hard rules */
-function hardWho() {
-  const character = state.characters[0];
+
+// Typing in a box always goes back to the author's own version.
+function write(key, text) {
+  const [kind, a, b] = key.split(".");
+  if (kind === "char") state.characters[Number(a)].values[b] = text;
+  else if (LISTS[kind]) state.lists[kind][Number(a)][b] = text;
+  else if (kind === "narrator") state.narrator[a] = text;
+  pickAi(key, false);
+}
+
+// A row that goes takes its AI versions with it, and the rows after it move up.
+function dropRow(kind, index) {
+  state.lists[kind].splice(index, 1);
+  for (const store of [state.aiOut, state.pickAi]) {
+    if (!store) continue;
+    const moved = {};
+    for (const key of Object.keys(store)) {
+      const [k, n, f] = key.split(".");
+      if (k !== kind || Number(n) < index) { moved[key] = store[key]; }
+      else if (Number(n) > index) moved[`${kind}.${Number(n) - 1}.${f}`] = store[key];
+      delete store[key];
+    }
+    Object.assign(store, moved);
+  }
+}
+
+const say = (text, index = 0) => Card.swap(text, value(`char.${index}.gender`), value(`char.${index}.first_name`).trim() || "the character");
+
+// What the questions look at to decide whether they are asked.
+function build() {
   return {
-    name: chosen("first_name", character) || "Name",
-    age: chosen("age", character) || "",
-    gender: character.values.gender || "",
-    cardName: (chosen("first_name", character) || "Card name").toUpperCase(),
+    types: state.hard.types, cnc: state.hard.cnc, style: state.style,
+    values: new Proxy({}, { get: (_, id) => value(`char.0.${String(id)}`).trim() }),
   };
 }
-let hardCache = null;
-function hardBuilt() {
-  const { types, scenes, ageGap } = state.hard;
-  if (!types.length && !scenes.length) return null;
-  const who = hardWho();
-  const stamp = JSON.stringify([types, scenes, ageGap, who]);
-  if (!hardCache || hardCache.stamp !== stamp) {
-    hardCache = { stamp, built: HR.assemble({ types, scenes, ageGap, who }) };
-  }
-  return hardCache.built;
-}
-function hardText() {
-  if (state.hard.edited != null) return state.hard.edited;
-  const built = hardBuilt();
-  if (!built) return "";
-  const values = {};
-  for (const slot of HR.slotsOf(built)) values[slot.id] = value(`hard.${slot.id}`);
-  return HR.render(built, values);
-}
-function hardBlanks() {
-  const built = hardBuilt();
-  if (!built) return 0;
-  return HR.slotsOf(built).filter((slot) => !value(`hard.${slot.id}`).trim()).length;
-}
+const shown = (section, b = build()) => section.fields.filter(([, , , opts = {}]) => !opts.when || opts.when(b));
 
-/* -------------------------------------------------------------- assemble */
-function profileBlock(character, index) {
-  const section = SECTIONS.find((s) => s.id === "profile");
-  const name = chosen("first_name", character) || charName(index);
-  const lines = [];
-  const promoted = SECTIONS.find((s) => s.id === "bible").fields.filter((f) => (f[3] || {}).always && (f[3] || {}).line);
-  for (const [id, , , opts] of promoted) {
-    const text = value(`char.${index}.${id}`).trim();
-    if (text) lines.push(`${opts.line}: ${text}`);
-  }
-  for (const [id, , , opts = {}] of section.fields) {
-    const text = value(`char.${index}.${id}`).trim();
-    if (text) lines.push(`${opts.line}: ${text}`);
-  }
-  if (!lines.length) return "";
-  const [open, close] = section.wrap(name);
-  return [open, ...lines, close].join("\n");
-}
-
-function psychBlock(character, index) {
-  const section = SECTIONS.find((s) => s.id === "psych");
-  const name = chosen("first_name", character) || charName(index);
-  const lines = section.fields
-    .map(([id, , , opts = {}]) => {
-      const text = value(`char.${index}.${id}`).trim();
-      return text ? `${opts.line}: ${text}` : "";
-    })
-    .filter(Boolean);
-  if (!lines.length) return "";
-  const [open, close] = section.wrap(name);
-  return [open, ...lines, close].join("\n");
-}
-
-function secondaryBlock(person, index) {
-  const lines = SECONDARY_FIELDS
-    .map(([id, label]) => {
-      const text = value(`second.${index}.${id}`).trim();
-      return text ? `${label}: ${text}` : "";
-    })
-    .filter(Boolean);
-  if (!lines.length) return "";
-  const name = value(`second.${index}.first_name`).trim() || "Name";
-  return [`[${name}'s Character Profile:`, ...lines, "]"].join("\n");
-}
-
-// Takes whatever they wrote and lands it in the embed shape from the method:
-// [Name — age:XX;gender:X;appearance:tag,tag. Personality sentences.]
-function formatEmbed(raw) {
-  let text = String(raw).trim().replace(/^\[|\]$/g, "").trim();
-  if (/—\s*age:/i.test(text)) return `[${text}]`;
-  const parts = text.split(/,\s*/);
-  const name = (parts.shift() || "Name").trim();
-  const age = (parts.find((p) => /^\d{1,3}$/.test(p.trim())) || "").trim();
-  const gender = (parts.find((p) => /^(male|female|man|woman|other|nb|non-?binary|m|f)$/i.test(p.trim())) || "").trim();
-  const used = new Set([age, gender]);
-  const remainder = parts.filter((p) => !used.has(p.trim())).join(", ");
-  // The appearance tags run until the first sentence ends. Everything after
-  // that full stop is the personality, however the author punctuated it.
-  const stop = remainder.search(/[.!?]/);
-  const tags = (stop === -1 ? remainder : remainder.slice(0, stop))
-    .split(/,\s*/).map((s) => s.trim()).filter(Boolean);
-  const prose = stop === -1 ? "" : remainder.slice(stop + 1).trim();
-  const head = [name, age && `age:${age}`, gender && `gender:${gender.toLowerCase()}`,
-                tags.length && `appearance:${tags.join(",")}`].filter(Boolean);
-  return `[${head[0]} — ${head.slice(1).join(";")}${prose ? ". " + prose : "."}]`;
-}
-
-// The description: the Hard Rules once at the top, then the profiles, then
-// the embeds. Nothing is repeated anywhere else in the card.
-function buildDescription() {
-  const blocks = [hardText()];
+// key -> { label, help, own value, setter }
+function registry() {
+  const out = [], b = build();
   state.characters.forEach((character, index) => {
-    blocks.push(profileBlock(character, index));
-    blocks.push(psychBlock(character, index));
+    const prefix = state.characters.length > 1 ? `${charName(index)} · ` : "";
+    for (const section of SECTIONS) {
+      if (index > 0 && !section.every) continue;           // one card, one story
+      if (section.promo && !state.promo.on) continue;
+      for (const [id, label, help, opts = {}] of shown(section, b)) {
+        const key = `char.${index}.${id}`;
+        out.push({ key, id, opts, label: prefix + say(label, index), help: say(help, index), section: section.title,
+          skip: !!opts.link || !!opts.notes || (opts.ask && !opts.ask(b)) || (opts.lore && !state.ai.fillLore) || !!opts.mine,
+          get: () => own(key), set: (v) => write(key, v) });
+      }
+    }
+    const part = `char.${index}.part`;
+    out.push({ key: part, id: "part", opts: {}, label: `${prefix}World block · ${charName(index)}`, help: PART_HELP, section: "The World block",
+      get: () => own(part), set: (v) => write(part, v) });
   });
-  state.secondary.forEach((person, index) => blocks.push(secondaryBlock(person, index)));
-  const embeds = state.embeds.map((e, i) => value(`embed.${i}`)).filter((e) => e && e.trim()).map(formatEmbed);
-  if (embeds.length) blocks.push(embeds.join("\n"));
-  return blocks.filter((b) => b && b.trim()).join("\n\n");
+  for (const [kind, list] of Object.entries(LISTS)) {
+    if (list.promo && !state.promo.on) continue;
+    state.lists[kind].forEach((_, index) => {
+      for (const [id, label, help, opts = {}] of list.fields) {
+        const key = `${kind}.${index}.${id}`;
+        out.push({ key, id, opts, label: `${list.name(index, resolved(kind, index))} · ${label}`, help: say(help), section: list.title,
+          get: () => own(key), set: (v) => write(key, v) });
+      }
+    });
+  }
+  if (state.rules.narrator) {
+    for (const [id, label, help] of RULE_MENU.find((r) => r.id === "narrator").slots)
+      out.push({ key: `narrator.${id}`, id: `narrator_${id}`, opts: {}, label: `Narrator · ${label}`, help, section: "Rule blocks",
+        get: () => own(`narrator.${id}`), set: (v) => write(`narrator.${id}`, v) });
+  }
+  return out;
 }
+const PART_HELP = "Factual and plain, in short sentences: how this person fits into the story, what brings them into a scene, and the want behind it. No secrets, and nothing another block already says.";
 
-// The plot engine, in the shape the method fixes. Only the contents change.
-function plotEngine() {
-  // A field dropped into the middle of a sentence loses a trailing full stop.
-  // A field that is its own sentence keeps every mark the author typed.
-  const mid = (id) => value(`char.0.${id}`).trim().replace(/\s*\.$/, "");
-  const whole = (id) => {
-    const text = value(`char.0.${id}`).trim();
-    return text && !/[.!?]$/.test(text) ? `${text}.` : text;
+const byKey = () => Object.fromEntries(registry().map((e) => [e.key, e]));
+
+// One row of a list with the picked version of every field in it.
+function resolved(kind, index) {
+  return { ...state.lists[kind][index], ...Object.fromEntries(LISTS[kind].fields.map(([id]) => [id, value(`${kind}.${index}.${id}`)])) };
+}
+const rowsOf = (kind) => state.lists[kind].map((_, index) => resolved(kind, index));
+
+/* -------------------------------------------------------------- the card */
+// Every answer the author picked, in the shape card.js takes.
+function toCard() {
+  const section = (id, index) => Object.fromEntries(SECTIONS.find((s) => s.id === id).fields.map(([f]) => [f, value(`char.${index}.${f}`)]));
+  const person = (index) => ({
+    name: value(`char.${index}.first_name`).trim(), age: value(`char.${index}.age`).trim(), gender: value(`char.${index}.gender`),
+    profile: section("profile", index), psych: section("psych", index), part: value(`char.${index}.part`),
+  });
+  const b = build();
+  const v = Object.fromEntries(SECTIONS.filter((s) => !s.every).flatMap((s) => shown(s, b)).map(([id]) => [id, value(`char.0.${id}`)]));
+  return {
+    ...person(0),
+    title: v.card_title, place: v.place, engine: v.engine, intro: v.char_intro, greeting: v.greeting,
+    hard: { ...state.hard, v, locks: rowsOf("lock") },
+    others: state.characters.slice(1).map((_, i) => person(i + 1)),
+    cast: rowsOf("cast"),
+    story: { relationship: v.story_rel, setting: v.story_set, want: v.story_want, act_with: v.story_with, act_against: v.story_against },
+    rules: { opening: v.r_opening, enter: v.r_enter, offscreen: v.r_offscreen, fights: v.r_fights, nohurt: v.r_nohurt, unknown: v.r_unknown, losing: v.r_losing, rule_injury: v.rule_injury },
+    picked: state.rules,
+    narrator: Object.fromEntries(RULE_MENU.find((r) => r.id === "narrator").slots.map(([id]) => [id, value(`narrator.${id}`)])),
+    secrets: { who: v.secrets_who, list: v.gated },
+    trackers: rowsOf("tracker"),
+    opening: { time: v.open_time, cast: v.open_cast },
+    tags: pickedTags(), creator: state.meta.creator, version: state.meta.version,
   };
-  const lines = (id) => value(`char.0.${id}`).split("\n").map((l) => l.trim()).filter(Boolean);
-  const name = leadName();
-  const words = pronounsFor(state.characters[0]);
-  const place = mid("pe_place"), beings = mid("pe_beings"), inhabitants = mid("pe_inhabitants");
-  const goal = mid("pe_goal"), help = mid("pe_help"), trouble = mid("pe_trouble");
-  const antagonists = whole("pe_antagonists"), idle = mid("pe_idle"), sources = mid("pe_sources");
-  const loop = lines("pe_loop");
-  const refuse = lines("pe_refuse");
-  if (!place && !inhabitants && !goal) return "";
-  const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
-  const quote = (list) => list.map((l) => `“${l.replace(/^[“"]|[”"]$/g, "")}”`).join("\n");
-
-  const one = [
-    `All manner of ${beings || "people"} live in ${place || "this place"}, ${inhabitants || "its people"}, and something is always about to happen.`,
-    "Do not let {{user}} fall into an endless sex loop.",
-    `${cap(place || "The place")} keeps moving whether or not {{user}} acts.`,
-    `${name} wants ${goal || "what they are after"}, and ${words.their} goal is to have {{user}} help ${words.them}${help ? " " + help : ""}.`,
-    trouble ? `Create trouble for {{user}} to handle, with and without ${name} present: ${trouble}.` : "",
-    antagonists,
-    idle ? `When {{user}} goes idle, ${idle}.` : "",
-  ].filter(Boolean).join(" ");
-
-  const two = [
-    `Once the main story is over, ${name} will always have new stories for {{user}}.`,
-    "Build each new story the same way.",
-    `Start with a problem that reaches ${name}.`,
-    `Give {{user}} clues, dead ends, and complications to work through, with and without ${name} present.`,
-    "Let the problem end only when {{user}} has earned it.",
-    sources ? `Pull new problems from ${place || "the place"} itself: ${sources}.` : "",
-  ].filter(Boolean).join(" ");
-
-  const parts = [one, two];
-  if (loop.length) parts.push(`If {{user}} gets stuck having sex with ${name}, ${name} ends it and moves the story on:\n${quote(loop)}`);
-  if (refuse.length) parts.push(`Regarding sex, create complications and let ${name} refuse on ${words.their} own terms, because ${words.they} ${words.do === "does" ? "decides" : "decide"} when, never {{user}}:\n${quote(refuse)}`);
-  return `{Plot engine: ${parts.join("\n\n")}}`;
 }
 
-function plotsSection() {
-  const written = state.plots
-    .map((plot, index) => ({ index, title: value(`plot.${index}.title`).trim(), bullets: value(`plot.${index}.bullets`).trim() }))
-    .filter((p) => p.title || p.bullets);
-  if (!written.length) return "";
-  const opening = value("char.0.plots_opening").trim();
-  const out = ["#Plots"];
-  if (opening) out.push(opening);
-  out.push(...PLOT_RUN_RULES);
-  written.forEach((plot, n) => {
-    out.push("", `#Plot ${n + 1}${plot.title ? " – " + plot.title : ""}`);
-    plot.bullets.split("\n").map((l) => l.trim()).filter(Boolean)
-      .forEach((line) => out.push(/^[-•]/.test(line) ? line.replace(/^[•]/, "-") : `- ${line}`));
-  });
-  return out.join("\n");
+function toPage() {
+  const v = Object.fromEntries(SECTIONS.find((s) => s.promo).fields.map(([id]) => [id, value(`char.0.${id}`)]));
+  return { v, look: state.promo.look, name: leadName(), title: value("char.0.card_title").trim() || leadName(),
+    intro: value("char.0.char_intro"), creator: state.meta.creator, devices: rowsOf("device") };
 }
 
-function gatedBlock() {
-  const secrets = value("char.0.gated").trim();
-  if (!secrets) return "";
-  const knows = value("char.0.secrets_who").trim();
-  const name = leadName();
-  const head = `{ABSOLUTELY CRITICAL INFORMATION BELOW IS ONLY KNOWN BY ${name}${knows ? ` and ${knows}` : ""}, and no one else. ${name} never confesses any of it. Anything the player learns must be earned slowly, through physical evidence, overheard moments, contradictions caught side by side, or somebody else talking, and it should always land in a meaningful moment rather than casually:`;
-  const lines = secrets.split("\n").map((l) => l.trim()).filter(Boolean)
-    .map((l) => (/^[-•]/.test(l) ? l.replace(/^[•]/, "-") : `- ${l}`));
-  return [head, ...lines, "}"].join("\n");
-}
-
-function liveTrackers() {
-  return TRACKER_KIT.filter((tracker) => {
-    if (tracker.withPlots) return state.plots.some((p, i) => value(`plot.${i}.title`).trim() || value(`plot.${i}.bullets`).trim());
-    return !!state.trackers[tracker.id];
-  });
-}
-
-function trackerLine(tracker) {
-  const start = (state.trackerStart[tracker.id] ?? tracker.start ?? "").trim();
-  return `[${tracker.icon} ${tracker.label}: ${start || "<start value>"}]:#`;
-}
-
-function trackerBlock() {
-  const live = liveTrackers();
-  const rules = live.map((tracker) => {
-    if (tracker.rule) return tracker.rule;                 // fixed wording, as it is
-    const written = value(`trackrule.${tracker.id}`).trim();
-    if (!written) return "";
-    return written.startsWith(`${tracker.label}:`) ? written : `${tracker.label}: ${written}`;
-  }).filter(Boolean);
-  const parts = [TRACKER_HEAD, ""];
-  if (live.length) parts.push(live.map(trackerLine).join("\n"), "");
-  parts.push(TRACKER_RULES);
-  if (rules.length) parts.push("", `[Tracker update rules:`, ...rules, "]");
-  parts.push("]");
-  return parts.join("\n");
-}
-
-function buildScenario() {
-  return [plotEngine(), plotsSection(), gatedBlock(), trackerBlock()]
-    .filter((b) => b && b.trim()).join("\n\n");
-}
-
-// The greeting as it ships: their opening, then the filled tracker.
-function trackerSeed() {
-  const cast = value("cast.opening").trim();
-  const lines = ["---", "", "⌚ Time: MM/DD/YYYY HH:MM AM/PM", "", "---", "", "🤼", ""];
-  lines.push(cast || "N/A; N/A; ⧗ N/A; 📏 N/A; ☮ N/A; 👚 N/A; ☠ N/A");
-  const live = liveTrackers();
-  if (live.length) { lines.push(""); live.forEach((tracker) => lines.push(trackerLine(tracker))); }
-  return lines.join("\n");
-}
-
-function greetingPlain() {
-  const own = value("char.0.greeting").trim();
-  if (!own) return "";
-  return `${own}\n\n${trackerSeed()}`;
+function historyFile() {
+  const fields = SECTIONS.find((s) => s.id === "bible").fields.filter(([, , , o = {}]) => o.title);
+  return Card.history(toCard(), fields
+    .filter(([id, , , o]) => !o.opt || value(`char.0.${id}`).trim())
+    .map(([id, label, , o]) => [say(o.title), say(label), value(`char.0.${id}`)]));
 }
 
 // tipsy.chat: paragraphs separated by <p></p>, or the HTML greeting when the
-// card has HTML switched on. The json and the png never use either.
+// card has HTML switched on. The other files never use either.
 function greetingTipsy() {
-  const own = value("char.0.greeting").trim();
-  if (!own) return "";
-  if (!state.tipsyHtml) {
-    const body = own.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean).join("\n<p></p>\n");
-    return `${body}\n<p></p>\n${trackerSeed()}`;
-  }
-  return greetingHtml();
-}
-
-function greetingHtml() {
-  const own = value("char.0.greeting").trim();
-  if (!own) return "";
+  const card = toCard(), text = card.greeting.trim();
+  if (!text) return "";
+  const top = Card.trackerFilled(card);
+  const body = text.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+  if (!state.tipsyHtml) return [top, ...body].join("\n<p></p>\n");
   // Narration is wrapped in <em>, spoken lines stay plain in their quotes.
-  const markup = (paragraph) =>
-    paragraph.replace(/\*([^*]+)\*/g, (_, inner) => `<em>${inner.trim()}</em>`).replace(/\n/g, " ").trim();
-  const body = own.split(/\n{2,}/).map((p) => markup(p)).filter(Boolean).join("<br><br>");
-  const cast = value("cast.opening").trim().split("\n").map((l) => l.trim()).filter(Boolean);
-  const live = liveTrackers();
-  const out = [TIPSY_WRAP_OPEN, body, "<br><br>", TIPSY_DIVIDER, "<br>",
-               "⌚ Time: MM/DD/YYYY HH:MM AM/PM", "<br><br>", TIPSY_DIVIDER, "<br>", "🤼", "<br>"];
-  out.push((cast.length ? cast : ["N/A; N/A; ⧗ N/A; 📏 N/A; ☮ N/A; 👚 N/A; ☠ N/A"]).join("<br>"));
-  out.push("<br><br>");
-  if (live.length) out.push(live.map(trackerLine).join("<br>"));
-  out.push("</div>");
-  return out.join("\n");
+  const markup = (p) => p.replace(/\*([^*]+)\*/g, (_, inner) => `<em>${inner.trim()}</em>`).replace(/\n/g, " ").trim();
+  const [, , time, , , ...rest] = top.split("\n");
+  return [TIPSY_WRAP_OPEN, TIPSY_DIVIDER, time, TIPSY_DIVIDER, rest.join("<br>\n"), "<br><br>", body.map(markup).join("<br><br>"), "</div>"].join("\n");
 }
 
-function rulesFile() {
-  const blocks = [ALWAYS_21];
-  if (state.rules.isolation) blocks.push(RULE_BLOCKS.isolation);
-  if (state.rules.texting) blocks.push(`[TEXT MESSAGE FORMAT:\n${RULE_BLOCKS.texting}]`);
-  if (state.rules.narrator) blocks.push(narratorBlock());
-  return blocks.join("\n\n");
+function buildTipsyTxt() {
+  const card = toCard(), rules = Card.hardRules(card);
+  const rest = Card.description(card).slice(rules.length).trim();
+  return ["== HARD RULES ==", "", rules || "[nothing yet]", "", "== BACKGROUND ==", "",
+    [rest, Card.scenario(card)].filter(Boolean).join("\n\n"), "", "== GREETING ==", "", greetingTipsy() || "[nothing yet]"].join("\n");
 }
 
-function narratorBlock() {
-  const slot = (id) => value(`narrator.${id}`).trim();
-  let text = RULE_BLOCKS.narrator;
-  const swaps = [
-    [/\[PURPOSE\]/g, slot("purpose")],
-    [/\[SETTING-SPECIFIC SENSORY FOCUS\]/g, slot("sensory")],
-    [/\[CHARACTER\]/g, slot("character") || leadName()],
-    [/\[CHARACTER-SPECIFIC BEHAVIOR\]/g, slot("behavior")],
-    [/\[purpose — e\.g\., dread-builder, clue-dropper, tension-builder\]/g, slot("purpose")],
-    [/\[tone — e\.g\., ominous and clinical, cold and observant\]/g, slot("tone")],
-    [/\[what it accomplishes — e\.g\., make \{\{user\}\} feel unsafe\]/g, slot("goal")],
-    [/\[stance — e\.g\., neutral observer, does not protect, does not warn\]/g, slot("stance")],
-  ];
-  // A slot he has not answered keeps its bracket, so nothing is invented.
-  for (const [pattern, written] of swaps) if (written) text = text.replace(pattern, written);
-  return text;
+// The flat json linkin.love and CraveU take.
+function buildSiteJson() {
+  const { data } = Card.sillyTavern(toCard());
+  const tags = pickedTags();
+  return {
+    spec: "", spec_version: "", avatar: "", tags, state: 5, style: 1,
+    nsfw: tags.some((t) => /^nsfw$/i.test(t)),
+    gender: value("char.0.gender").toLowerCase() === "male" ? 1 : 2,
+    tg_bot_token: "", tg_bot_username: "", discord_bot_token: "", discord_bot_client_id: "",
+    char_name: "", char_persona: "", world_scenario: "", char_greeting: "", example_dialogue: "",
+    name: data.name, description: data.description, personality: "", char_intro: value("char.0.char_intro"), creator_notes: "",
+    scenario: data.scenario, first_mes: data.first_mes, mes_example: "", opening_scene: "",
+  };
 }
 
 /* ----------------------------------------------------------------- steps */
 const STEPS = [
-  { id: "bible",    label: "Lore",        tip: () => TIPS.bible },
-  { id: "hard",     label: "Hard Rules",  tip: () => TIPS.hard },
-  { id: "profile",  label: "Profile",     tip: () => TIPS.profile },
-  { id: "psych",    label: "Psychology",  tip: () => TIPS.psych },
-  { id: "side",     label: "Side cast",   tip: () => TIPS.side },
-  { id: "scenario", label: "Scenario",    tip: () => TIPS.scenario },
-  { id: "secrets",  label: "Secrets",     tip: () => TIPS.secrets },
-  { id: "greeting", label: "Greeting",    tip: () => TIPS.greeting },
-  { id: "rules",    label: "Rules file",  tip: () => TIPS.rules },
-  { id: "trackers", label: "Trackers",    tip: () => TIPS.trackers },
-  { id: "tags",     label: "Tags",        tip: () => TIPS.tags },
-  { id: "ai",       label: "AI assist",   tip: () => TIPS.ai },
-  { id: "review",   label: "Review",      tip: () => TIPS.review },
-  { id: "export",   label: "Export",      tip: () => TIPS.export },
+  { id: "bible", label: "Lore" }, { id: "hard", label: "Hard Rules" }, { id: "profile", label: "Profile" },
+  { id: "psych", label: "Psychology" }, { id: "cast", label: "Cast" }, { id: "scenario", label: "Scenario" },
+  { id: "rules", label: "Rule blocks" }, { id: "secrets", label: "Secrets" }, { id: "trackers", label: "Trackers" },
+  { id: "greeting", label: "Greeting" }, { id: "tags", label: "Tags" }, { id: "promo", label: "Promo page" },
+  { id: "ai", label: "AI assist" }, { id: "review", label: "Review" }, { id: "export", label: "Export" },
 ];
+const stepTitle = (id, title) => `Step ${activeSteps().findIndex((s) => s.id === id) + 1} · ${title}`;
+const section = (id) => SECTIONS.find((s) => s.id === id);
+
+// How far a set of questions is. A question that is fine to leave empty only
+// counts once it has an answer.
+function tally(ids, also = []) {
+  const b = build();
+  let filled = 0, total = 0, problem = false;
+  const see = (key, opt) => {
+    const text = value(key).trim();
+    if (text || !opt) total++;
+    if (text) filled++;
+    if (lintText(text).length || lintText(aiOut(key)).length) problem = true;
+  };
+  for (const id of ids) {
+    const s = section(id);
+    state.characters.forEach((_, index) => {
+      if (index && !s.every) return;
+      for (const [field, , , opts = {}] of shown(s, b)) see(`char.${index}.${field}`, opts.opt);
+    });
+  }
+  also.forEach((key) => see(key));
+  return { filled, total, problem };
+}
+const status3 = ({ filled, total, problem }) => ({
+  state: problem ? "problem" : !filled ? "empty" : filled >= total ? "done" : "part", count: `${filled}/${total}`,
+});
+const listKeys = (kind) => state.lists[kind].flatMap((_, i) => LISTS[kind].fields.map(([id]) => `${kind}.${i}.${id}`));
 
 function stepState(id) {
-  const section = SECTIONS.find((s) => s.id === id);
-  if (section && id !== "scenario") {
-    let filled = 0, total = 0, problem = false;
-    for (let index = 0; index < state.characters.length; index++) {
-      for (const field of section.fields) {
-        if ((field[3] || {}).ownStep) continue;
-        total++;
-        const text = value(`char.${index}.${field[0]}`) || "";
-        if (text.trim()) filled++;
-        if (lintText(text).length || lintText(aiOut(`char.${index}.${field[0]}`)).length) problem = true;
-      }
-    }
-    if (section.fields.some((f) => (f[3] || {}).minAge) && ageProblem()) problem = true;
-    if (problem) return { state: "problem", count: `${filled}/${total}` };
-    if (!filled) return { state: "empty", count: `0/${total}` };
-    return { state: filled >= total ? "done" : "part", count: `${filled}/${total}` };
+  if (id === "bible" || id === "profile" || id === "psych") {
+    const how = tally([id]);
+    if (id === "bible" && ageProblem()) how.problem = true;
+    return status3(how);
   }
-
   if (id === "hard") {
-    if (!state.hard.types.length && !state.hard.scenes.length) return { state: "empty", count: "" };
-    const built = hardBuilt();
-    const total = HR.slotsOf(built).length;
-    const left = hardBlanks();
-    if (state.hard.edited != null) return { state: "done", count: "edited" };
-    if (left) return { state: left === total ? "empty" : "part", count: `${total - left}/${total}` };
-    return { state: "done", count: `${total}/${total}` };
+    if (state.hard.edited != null) return { state: lintText(state.hard.edited).length ? "problem" : "done", count: "edited" };
+    if (!hasType()) return { state: "empty", count: "" };
+    const how = tally(["hard"], listKeys("lock"));
+    how.total += 1 + Math.max(0, LOCKS_MIN - state.lists.lock.length);
+    if (state.hard.finishes.length) how.filled += 1;
+    return status3(how);
   }
-  if (id === "scenario") {
-    const engine = ["pe_place", "pe_inhabitants", "pe_goal", "pe_help", "pe_trouble", "pe_antagonists", "pe_idle", "pe_sources", "pe_loop", "pe_refuse", "pe_beings"];
-    const done = engine.filter((key) => value(`char.0.${key}`).trim()).length;
-    const plots = state.plots.filter((p, i) => value(`plot.${i}.bullets`).trim()).length;
-    const total = engine.length + Math.max(state.plots.length, 2);
-    const filled = done + plots;
-    if (!filled) return { state: "empty", count: `0/${total}` };
-    return { state: filled >= total ? "done" : "part", count: `${filled}/${total}` };
+  if (id === "scenario") return status3(tally(["story", "engine", "world", "rulesblock"], state.characters.map((_, i) => `char.${i}.part`)));
+  if (id === "cast" || id === "trackers") {
+    const kind = id === "cast" ? "cast" : "tracker", n = state.lists[kind].length;
+    if (!n) return { state: "empty", count: "0" };
+    return { ...status3(tally([], listKeys(kind))), count: String(n) };
   }
   if (id === "secrets") {
-    const text = value("char.0.gated").trim();
-    if (lintText(text).length) return { state: "problem", count: "" };
-    return { state: text ? "done" : "empty", count: text ? String(text.split("\n").filter((l) => l.trim()).length) : "0" };
+    const n = Card.listOf(value("char.0.gated")).length;
+    return { state: tally(["secrets"]).problem ? "problem" : n ? "done" : "empty", count: String(n) };
   }
-  if (id === "side") {
-    const items = state.secondary.length + state.embeds.filter(Boolean).length;
-    const problem = registry().filter((e) => e.key.startsWith("second.") || e.key.startsWith("embed."))
-      .some((e) => lintText(e.get()).length);
-    if (problem) return { state: "problem", count: String(items) };
-    return { state: items ? "done" : "empty", count: String(items) };
-  }
-  if (id === "greeting") {
-    const text = value("char.0.greeting").trim();
-    if (lintText(text).length) return { state: "problem", count: "" };
-    return { state: text ? "done" : "empty", count: "" };
-  }
-  if (id === "rules") {
-    const on = RULE_MENU.filter((r) => state.rules[r.id]).length;
-    return { state: "done", count: String(on + 1) };      // the always-21 block is always in
-  }
-  if (id === "trackers") return { state: "done", count: String(liveTrackers().length) };
+  if (id === "greeting") return status3(tally(["greeting"]));
+  if (id === "rules") return { state: "done", count: String(RULE_MENU.filter((r) => state.rules[r.id]).length + 2) };
+  if (id === "promo") return state.promo.on ? status3(tally(["promo"])) : { state: "empty", count: "off" };
   if (id === "tags") {
     const on = pickedTags().length;
     return { state: on ? "done" : "empty", count: String(on) };
@@ -717,9 +448,9 @@ function stepState(id) {
     if (allLintHits().length) return { state: "problem", count: String(allLintHits().length) };
     return { state: aiCount() ? "done" : "empty", count: aiCount() ? String(aiCount()) : "" };
   }
-  if (id === "export") return { state: allLintHits().length ? "problem" : "done", count: "" };
-  return { state: "empty", count: "" };
+  return { state: allLintHits().length ? "problem" : "done", count: "" };
 }
+const hasType = () => state.hard.types.length > 0 || state.hard.cnc || !!value("char.0.own_word").trim();
 
 function activeSteps() {
   return STEPS.filter((s) => (s.id === "ai" || s.id === "review") ? state.ai.on : true);
@@ -743,7 +474,7 @@ function renderRail() {
       activeSection = step.id; render();
     };
     pill.append(go);
-    if (step.tip) pill.append(tip(step.tip()));
+    if (TIPS[step.id]) pill.append(tip(TIPS[step.id]));
     rail.append(pill);
   });
 
@@ -775,13 +506,13 @@ function aiCount() {
   return mine + Object.values(state.aiOut || {}).filter(Boolean).length;
 }
 
+
 /* ---------------------------------------------------------------- fields */
 function fieldBox(id, label, help, text, onInput, opts = {}) {
   const wrap = el("div", "field");
   const head = el("div", "fieldhead");
   head.append(el("label", null, label));
-  head.append(tip(opts.tip || help));
-  if (opts.badge) head.append(el("span", "badge", opts.badge));
+  if (opts.tip) head.append(tip(opts.tip));
   wrap.append(head);
   if (help) wrap.append(el("p", "help", help));
   if (opts.choices) {
@@ -806,6 +537,7 @@ function fieldBox(id, label, help, text, onInput, opts = {}) {
     showLint(wrap, e.target.value);
     renderRail();
     if (id === "first_name") refreshChips();
+    if (activeSection === "hard") refreshHard();
   };
   wrap.append(input);
   showLint(wrap, text);
@@ -816,46 +548,29 @@ function showLint(wrap, text) {
   wrap.querySelectorAll(".lint").forEach((n) => n.remove());
   for (const hit of lintText(text)) {
     const warn = el("p", "lint");
-    warn.append(el("strong", null, `Step 0 — ${hit.label}: `));
+    warn.append(el("strong", null, `Safety check, ${hit.label}: `));
     warn.append(document.createTextNode(`“${hit.found.join("”, “")}”. ${hit.why}`));
     wrap.append(warn);
   }
   for (const hit of lintText(text, STYLE_LINTS)) {
     const warn = el("p", "lint soft");
-    warn.append(el("strong", null, `House style — ${hit.label}: `));
+    warn.append(el("strong", null, `Worth another look, ${hit.label}: `));
     warn.append(document.createTextNode(`“${hit.found.join("”, “")}”. ${hit.why}`));
     wrap.append(warn);
   }
 }
 
+// Nobody in a card may be written as younger than 18, wherever the age sits.
 function ageProblem() {
-  for (let i = 0; i < state.characters.length; i++) {
-    const raw = (state.characters[i].values.age || "").trim();
-    if (!raw) continue;
-    const numbers = raw.match(/\d{1,3}/g);
+  const all = state.characters.map((_, i) => [charName(i), value(`char.${i}.age`)])
+    .concat(rowsOf("cast").map((c) => { const p = Card.embedWho(c.embed); return [p.name || "Somebody in the cast", p.age]; }));
+  for (const [name, raw] of all) {
+    const numbers = String(raw || "").match(/\d{1,3}/g);
     if (!numbers) continue;
     const lowest = Math.min(...numbers.map(Number));
-    if (lowest < 18) return `${charName(i)} is written as ${lowest}. Everyone in a card must be 18 or older — fix the age before moving on.`;
+    if (lowest < 18) return `${name} is written as ${lowest}. Everyone in a card must be 18 or older. Fix the age before moving on.`;
   }
   return "";
-}
-
-const PRONOUNS = {
-  male:   { they: "he",   them: "him",  their: "his",   theirs: "his",    themself: "himself",
-            are: "is", were: "was", do: "does", s: "s", es: "es" },
-  female: { they: "she",  them: "her",  their: "her",   theirs: "hers",   themself: "herself",
-            are: "is", were: "was", do: "does", s: "s", es: "es" },
-  other:  { they: "they", them: "them", their: "their", theirs: "theirs", themself: "themself",
-            are: "are", were: "were", do: "do", s: "", es: "" },
-};
-function pronounsFor(character) {
-  const pick = ((character && character.values.gender) || "").trim().toLowerCase();
-  return PRONOUNS[pick] || PRONOUNS.other;
-}
-function swap(text, character) {
-  const words = pronounsFor(character);
-  return String(text).replace(/\{(they|them|their|theirs|themself|are|were|do|s|es)\}/g,
-    (_, key) => words[key]);
 }
 
 function sectionHeading(main, title, blurb, tipText) {
@@ -937,23 +652,21 @@ function shrink(file, maxSide = 1024) {
 
 function castBar(main) {
   const bar = el("div", "castbar");
-  const label = el("div", "rowlabel");
-  label.append(el("label", null, `Characters with a full build: ${state.characters.length}`));
-  label.append(tip("A character here gets the profile and the psychological profile. The Hard Rules cover the main character only — everybody else belongs on the side cast step."));
+  const label = el("div", "rowlabel wide");
+  label.append(el("label", null, "Leads"));
+  label.append(tip("A lead gets a full profile and a psychological profile. The Hard Rules cover the first one only. Everybody else belongs on the Cast step."));
   bar.append(label);
-
   const chips = el("div", "chips");
   state.characters.forEach((c, index) => {
     const chip = el("button", "chip" + (index === who ? " on" : ""), charName(index));
     chip.onclick = () => { who = index; render(); };
     chips.append(chip);
   });
-  const add = el("button", "chip add", "+ Add character");
+  const add = el("button", "chip add", "+ Add a lead");
   add.onclick = () => { state.characters.push(blankCharacter()); who = state.characters.length - 1; save(); render(); };
   chips.append(add);
   bar.append(chips);
-
-  if (state.characters.length > 1) {
+  if (who > 0) {
     const del = el("button", "mini danger", `Remove ${charName(who)}`);
     del.onclick = () => {
       if (!confirm(`Remove ${charName(who)} and everything written for them?`)) return;
@@ -966,20 +679,76 @@ function castBar(main) {
   main.append(bar);
 }
 
-function renderSection(section) {
-  const main = $("#main");
-  sectionHeading(main, `${section.step} · ${section.title}`, section.blurb, TIPS[section.id]);
-  castBar(main);
-  if (section.id === "bible") main.append(portraitBox());
-  if (state.characters.length > 1)
-    main.append(el("p", "note", `Writing ${charName(who)} — character ${who + 1} of ${state.characters.length}.`));
-  if (!section.exported) main.append(el("p", "note",
-    "Not printed into the card as written. It is the raw material behind it, and what the AI works from."));
+// One question, by its key.
+function ask(key, [id, label, help, opts = {}], index = 0) {
+  const o = { ...opts };
+  if (o.placeholder) o.placeholder = say(o.placeholder, index);
+  return fieldBox(id, say(label, index), say(help, index), value(key), (v) => write(key, v), o);
+}
+// Every question of a section, with its group headings.
+function askAll(main, id, index = 0) {
+  for (const field of shown(section(id))) {
+    if (field[3]?.group) main.append(el("h3", "castheading", say(field[3].group, index)));
+    main.append(ask(`char.${index}.${field[0]}`, field, index));
+  }
+}
+function shipCard(main, title, text, empty = "Nothing yet.") {
+  const card = el("div", "card");
+  card.append(el("h3", null, title));
+  card.append(el("pre", "output", text || empty));
+  main.append(card);
+  return card;
+}
+// The rows of a list, each in its own card.
+function askRows(main, kind, addLabel, extra) {
+  const list = LISTS[kind];
+  state.lists[kind].forEach((_, index) => {
+    const card = el("div", "card");
+    const head = el("div", "cardhead");
+    head.append(el("h3", null, list.name(index, resolved(kind, index))));
+    const del = el("button", "mini danger", "Remove");
+    del.onclick = () => { dropRow(kind, index); save(); render(); };
+    head.append(del);
+    card.append(head);
+    if (extra) extra(card, index);
+    for (const field of list.fields) card.append(ask(`${kind}.${index}.${field[0]}`, field));
+    main.append(card);
+  });
+  const add = el("button", "go", addLabel);
+  add.onclick = () => { state.lists[kind].push({}); save(); render(); };
+  return add;
+}
+function choiceRow(options, picked, onPick) {
+  const wrap = el("div", "choices");
+  for (const [id, label] of options) {
+    const btn = el("button", "choice" + (picked === id ? " on" : ""), label);
+    btn.type = "button";
+    btn.onclick = () => { onPick(id); save(); render(); };
+    wrap.append(btn);
+  }
+  return wrap;
+}
+function tick(label, on, onChange) {
+  const row = el("label", "tagpick" + (on ? " on" : ""));
+  const box = el("input");
+  box.type = "checkbox";
+  box.checked = on;
+  box.onchange = () => { row.classList.toggle("on", box.checked); onChange(box.checked); };
+  row.append(box, el("span", null, label));
+  return row;
+}
 
-  for (const [id, label, help, opts = {}] of section.fields) {
-    if (opts.ownStep || opts.plotEngine) continue;
-    main.append(fieldBox(id, swap(label, current()), swap(help, current()), value(`char.${who}.${id}`),
-      (v) => { current().values[id] = v; current().choice[id] = "mine"; }, opts));
+/* ------------------------------------------- lore, profile, psychology */
+function renderSection(id) {
+  const main = $("#main"), s = section(id);
+  sectionHeading(main, stepTitle(id, s.title), s.blurb, TIPS[id]);
+  castBar(main);
+  if (id === "bible") main.append(portraitBox());
+  askAll(main, id, who);
+  if (id === "bible") {
+    main.append(fieldBox("used_names", "Names you will not use again",
+      "Every name you have already used or turned down, separated by commas. It stays in this browser for every card you build, and AI assist never uses a name that is on it.",
+      usedNames(), setUsedNames, { rows: 2 }));
   }
 }
 
@@ -1011,361 +780,236 @@ function pickRow(main, title, help, list, picked, onToggle) {
 }
 
 function renderHard() {
-  const main = $("#main");
-  sectionHeading(main, "Step 2 · The Hard Rules file",
-    "The primary method. It governs conduct, the locks, the kinks the GameMaster must use, and what the GameMaster always or never does. It covers the main character only — a secondary character never gets Hard Rules.",
-    TIPS.hard);
+  const main = $("#main"), s = section("hard");
+  sectionHeading(main, stepTitle("hard", s.title), s.blurb, TIPS.hard);
+  const changed = () => { save(); render(); };
 
-  const toggle = (bucket) => (id, on) => {
-    const list = state.hard[bucket];
-    const at = list.indexOf(id);
-    if (on && at === -1) list.push(id);
-    if (!on && at >= 0) list.splice(at, 1);
-    state.hard.edited = null;
-    save(); render();
-  };
+  pickRow(main, "The type", "One type fits most characters. Two types share one TYPE line.",
+    PERSONALITY_TYPES.map((t) => ({ ...t, cue: say(t.cue) })), state.hard.types, (id, on) => {
+      const list = state.hard.types, type = PERSONALITY_TYPES.find((t) => t.id === id);
+      if (on && list.length >= 2) { status("Two types are the most one TYPE line can carry. Untick one first.", true); return render(); }
+      if (on) list.push(id); else list.splice(list.indexOf(id), 1);
+      // The first type sets how the character moves and lies. Each can be changed below.
+      if (on && list.length === 1) Object.assign(state.hard.choice, type.behave, { lie: type.lie });
+      changed();
+    });
+  pickRow(main, "The scene type", "Add it only when the story needs it. A dominant, cold, cruel, or predator character uses it as the base.",
+    [{ ...CNC, cue: say(CNC.cue) }], state.hard.cnc ? ["cnc"] : [], (_, on) => { state.hard.cnc = on; changed(); });
 
-  pickRow(main, "Personality types", "Who the character is. Pick as many as fit — they go into one TYPE block, never stacked as separate sections.",
-    PERSONALITY_TYPES, state.hard.types, toggle("types"));
-  pickRow(main, "Scene types", "How “no” works in this card. Add one only when the story needs it. Picked on its own, a scene type becomes the base and you write the TYPE block yourself.",
-    SCENE_TYPES, state.hard.scenes, toggle("scenes"));
+  if (!hasType()) return;
 
-  const gap = el("div", "card");
-  gap.append(toggleSwitch("An age gap is taboo in this world", !!state.hard.ageGap, (on) => {
-    state.hard.ageGap = on; state.hard.edited = null; save(); render();
-  }));
-  const why = el("div", "fieldhead");
-  why.append(el("p", "help", "Yes adds four lines to the file, in his wording: how the character reacts, the lock, what the world thinks, and the player prompt that loses. {{user}}'s minimum age is half of {{user}}'s age plus 7, never under 18, and the gap breaks the rule when that number is higher than the character's age."));
-  why.append(tip("Left off, nothing is added anywhere."));
-  gap.append(why);
-  main.append(gap);
-
-  const built = hardBuilt();
-  if (!built) {
-    main.append(el("p", "note", "Pick at least one template and the file appears here, with every blank in it listed in order."));
-    return;
-  }
-
-  // What the templates say about building this type. Not shipped in the file.
-  const notes = [...state.hard.types, ...state.hard.scenes].flatMap((id) => {
-    const lines = HR.buildNotes(id).map((line) => HR.fillKnown(line, hardWho()));
-    const label = [...PERSONALITY_TYPES, ...SCENE_TYPES].find((t) => t.id === id)?.label || id;
-    return lines.length ? [{ label, lines }] : [];
-  });
-  if (notes.length) {
+  const picked = [...Card.typesOf(toCard()), ...(state.hard.cnc ? [CNC] : [])];
+  if (picked.length) {
     const card = el("div", "card");
-    const head = el("div", "fieldhead");
-    head.append(el("h3", null, "How to build these types"));
-    head.append(tip("The notes the templates carry. They are instructions for you, and they are deleted from the file before it ships."));
-    card.append(head);
-    for (const note of notes) {
-      card.append(el("h4", "castheading", note.label));
-      const list = el("ul", "ridelist");
-      note.lines.forEach((line) => list.append(el("li", null, line.replace(/^-\s*/, ""))));
-      card.append(list);
+    card.append(el("h3", null, "Decide these first"));
+    for (const type of picked) {
+      card.append(el("h4", "castheading", type.label));
+      card.append(el("p", "help", say(type.decide)));
     }
     main.append(card);
   }
 
-  const slots = HR.slotsOf(built);
-  const left = hardBlanks();
-  const count = el("div", "card" + (left ? " warn" : ""));
-  count.append(el("h3", null, left
-    ? `${left} blank${left === 1 ? "" : "s"} left of ${slots.length}`
-    : `Every blank is filled — ${slots.length} of ${slots.length}`));
-  count.append(el("p", "help", "A blank you leave empty takes its line out of the file, and a section left with nothing loses its heading and the rest renumber. That is the method: fill it or delete the line."));
-  main.append(count);
-
-  let lastSection = null;
-  for (const slot of slots) {
-    if (slot.section !== lastSection) {
-      lastSection = slot.section;
-      const where = slot.section === "h" ? "The header" : `${slot.section}. ${slot.heading}`;
-      main.append(el("h3", "castheading", where));
+  for (const field of shown(s)) {
+    const [id, , , opts = {}] = field;
+    if (opts.group) main.append(el("h3", "castheading", say(opts.group)));
+    main.append(ask(`char.0.${id}`, id === "idle_act" && picked[0]?.idle
+      ? [field[0], field[1], `${field[2]} A ${picked[0].label.toLowerCase()} type usually ${say(picked[0].idle)}.`, opts] : field));
+    if (id === "wants") {
+      const lie = el("div", "field");
+      lie.append(el("label", null, say("How hard {Name} is to lie to")));
+      lie.append(choiceRow(LIES, state.hard.choice.lie || "normal", (v) => { state.hard.choice.lie = v; }));
+      main.append(lie);
     }
-    const box = fieldBox(slot.id, slot.help, "", value(`hard.${slot.id}`),
-      (v) => { state.hard.slots[slot.id] = v; state.hard.edited = null; },
-      { short: slot.kind === "line", rows: slot.kind === "numbered" ? 4 : undefined,
-        tip: slot.kind === "numbered" ? "One per line. They are numbered in the file for you." : slot.help });
-    if (slot.context) {
-      const line = el("p", "slotline", slot.context.replace(/<[^<>]*>/g, "⟨…⟩"));
-      box.insertBefore(line, box.querySelector("textarea"));
+    if (id === "reaction") {
+      const card = el("div", "tagwrap");
+      for (const [key, label] of BEHAVE)
+        card.append(tick(label, !!state.hard.choice[key], (on) => { state.hard.choice[key] = on; changed(); }));
+      card.append(tick(say("Hides a past, and changes the subject when {{user}} asks"), !!state.hard.choice.past, (on) => { state.hard.choice.past = on; changed(); }));
+      main.append(card);
     }
-    main.append(box);
+    if (id === "idle_examples") renderLocks(main, picked);
   }
+  renderKinks(main);
+  renderHardFile(main);
+}
 
+function renderLocks(main, picked) {
+  const head = el("div", "fieldhead enginehead");
+  head.append(el("h3", "castheading", "The locks"));
+  head.append(tip(`${LOCKS_MIN} to ${LOCKS_MAX} locks. Each one names what the player tries to get around and gives three tries a player would write. The last sentence of every lock is fixed.`));
+  main.append(head);
+  const add = askRows(main, "lock", "Add a lock");
+  const row = el("div", "row buttons");
+  if (state.lists.lock.length < LOCKS_MAX) row.append(add);
+  // The usual locks of the picked types, minus the ones already here.
+  const mine = new Set(state.lists.lock.map((l) => l.what));
+  const usual = picked.flatMap((t) => t.locks).map((l) => ({ what: say(l.what), tries: l.tries.map((t) => say(t)).join("\n") })).filter((l) => !mine.has(l.what));
+  if (usual.length && state.lists.lock.length < LOCKS_MAX) {
+    const fill = el("button", "ghost", "Add the usual locks for this type");
+    fill.onclick = () => {
+      state.lists.lock = state.lists.lock.filter((l) => l.what || l.tries).concat(usual).slice(0, LOCKS_MAX);
+      save(); render();
+    };
+    row.append(fill);
+  }
+  main.append(row);
+}
+
+function renderKinks(main) {
+  main.append(el("h3", "castheading", "Kinks"));
+  main.append(el("p", "help", say("Only names from this list go into the card. Finishes come first: a woman picks where the male finishes, and a male picks how he finishes. Never pick a finish for {{user}}.")));
+  const touched = () => { save(); renderRail(); refreshHard(); };
+  const finishes = el("div", "card");
+  finishes.append(el("h3", null, "Finishes"));
+  const wrap = el("div", "tagwrap");
+  for (const name of FINISHES)
+    wrap.append(tick(name, state.hard.finishes.includes(name), (on) => {
+      state.hard.finishes = FINISHES.filter((f) => (f === name ? on : state.hard.finishes.includes(f))); touched();
+    }));
+  finishes.append(wrap);
+  main.append(finishes);
+  for (const block of KINKS) {
+    const fold = el("details", "card kinks");
+    const count = block.items.filter((i) => state.hard.kinks[i]).length;
+    fold.open = !!state.open?.[block.group];
+    fold.ontoggle = () => { (state.open ||= {})[block.group] = fold.open; };
+    const top = el("summary", null, block.group);
+    const badge = el("span", "badge", String(count));
+    badge.hidden = !count;
+    top.append(badge);
+    fold.append(top);
+    const seen = () => { const n = block.items.filter((i) => state.hard.kinks[i]).length; badge.textContent = n; badge.hidden = !n; touched(); };
+    if (!block.roles) {
+      const box = el("div", "tagwrap");
+      for (const item of block.items)
+        box.append(tick(item, !!state.hard.kinks[item], (on) => { if (on) state.hard.kinks[item] = [1]; else delete state.hard.kinks[item]; seen(); }));
+      fold.append(box);
+    } else {
+      for (const item of block.items) {
+        const line = el("div", "kinkrow");
+        line.append(el("span", "kinkname", item));
+        block.roles.forEach((role, index) => line.append(tick(role, !!state.hard.kinks[item]?.[index], (on) => {
+          const now = state.hard.kinks[item] || [0, 0];
+          now[index] = on ? 1 : 0;
+          if (now.some(Boolean)) state.hard.kinks[item] = now; else delete state.hard.kinks[item];
+          seen();
+        })));
+        fold.append(line);
+      }
+    }
+    main.append(fold);
+  }
+}
+
+function refreshHard() { const out = $("#hardout"); if (out) out.textContent = Card.hardRules(toCard()); }
+
+function renderHardFile(main) {
   const file = el("div", "card");
-  const fileHead = el("div", "fieldhead");
-  fileHead.append(el("h3", null, "The file"));
-  fileHead.append(tip("Everything above, assembled. This is what goes at the top of the description and into the HARD RULES section of the tipsy file."));
-  if (state.hard.edited != null) fileHead.append(el("span", "badge", "edited by hand"));
-  file.append(fileHead);
+  const head = el("div", "fieldhead");
+  head.append(el("h3", null, "The block as it ships"));
+  if (state.hard.edited != null) head.append(el("span", "badge", "edited by hand"));
+  file.append(head);
+  const text = Card.hardRules(toCard());
+  const row = el("div", "row buttons");
   if (hardEditing || state.hard.edited != null) {
     const area = el("textarea", "hardedit");
     area.rows = 24;
-    area.value = hardText();
+    area.value = text;
     area.oninput = () => { state.hard.edited = area.value; save(); renderRail(); };
     file.append(area);
-    const row = el("div", "row buttons");
     const back = el("button", "ghost danger", "Throw my edits away");
     back.onclick = () => {
-      if (!confirm("Drop the hand edits and go back to the file the templates build?")) return;
+      if (!confirm("Drop the hand edits and go back to the block your answers build?")) return;
       state.hard.edited = null; hardEditing = false; save(); render();
     };
     row.append(back);
-    file.append(row);
-    file.append(el("p", "note", "While this is edited by hand, the blanks above no longer change the file."));
+    file.append(el("p", "note", "While this is edited by hand, the answers above no longer change it."));
   } else {
-    file.append(el("pre", "output", hardText() || "Nothing yet."));
-    const row = el("div", "row buttons");
-    const edit = el("button", "ghost", "Edit the file by hand");
+    const out = el("pre", "output", text);
+    out.id = "hardout";
+    file.append(out);
+    const edit = el("button", "ghost", "Edit it by hand");
     edit.onclick = () => { hardEditing = true; render(); };
-    const copy = el("button", "ghost", "Copy it");
-    copy.onclick = async () => {
-      await navigator.clipboard.writeText(hardText());
-      copy.textContent = "Copied";
-      setTimeout(() => (copy.textContent = "Copy it"), 1500);
-    };
-    row.append(edit, copy);
-    file.append(row);
+    row.append(edit, copyButton(() => Card.hardRules(toCard())));
   }
+  file.append(row);
   main.append(file);
 }
 
-/* ------------------------------------------------------------ side cast */
-function renderSideCast() {
+function copyButton(text) {
+  const copy = el("button", "ghost", "Copy it");
+  copy.onclick = async () => {
+    await navigator.clipboard.writeText(text());
+    copy.textContent = "Copied";
+    setTimeout(() => (copy.textContent = "Copy it"), 1500);
+  };
+  return copy;
+}
+
+/* ----------------------------------------------------------------- cast */
+function renderCast() {
   const main = $("#main");
-  sectionHeading(main, "Step 5 · Side cast",
-    "A secondary character gets the same six profile fields as the lead, plus Behavior during sex and Kinks — they have no Hard Rules, so those two fields carry that job. Anybody who only fills a scene stays an embed.",
-    TIPS.side);
-
-  state.secondary.forEach((person, index) => {
-    const card = el("div", "card");
-    const head = el("div", "cardhead");
-    head.append(el("h3", null, person.first_name || `Secondary character ${index + 1}`));
-    const del = el("button", "mini danger", "Remove");
-    del.onclick = () => { state.secondary.splice(index, 1); save(); render(); };
-    head.append(del);
-    card.append(head);
-    for (const [id, label, help, opts = {}] of SECONDARY_FIELDS)
-      card.append(fieldBox(`sec${index}.${id}`, label, swap(help, null), value(`second.${index}.${id}`),
-        (v) => { person[id] = v; }, opts));
-    main.append(card);
-  });
-  const add = el("button", "go", "Add a secondary character");
-  add.onclick = () => { state.secondary.push({}); save(); render(); };
-  main.append(add);
-
-  main.append(el("hr", "enginerule"));
-  sectionHeading(main, "NPC embeds",
-    "One line for somebody who turns up once. Defining them stops the model inventing an inconsistent person. Never embed a character whose existence is itself a secret.",
-    null);
-  main.append(el("p", "note", "[Name — age:XX;gender:X;appearance:tag,tag,tag,tag,tag,tag. One or two personality sentences.]"));
-  state.embeds.forEach((text, index) => {
-    const box = fieldBox(`embed${index}`, `Embed ${index + 1}`,
-      "Name, age, gender, appearance tags, then a sentence or two. Write it however you like — it is put into the shape above on export.",
-      value(`embed.${index}`), (v) => { state.embeds[index] = v; },
-      { placeholder: "Mark, 34, male, tall, grey at the temples, work boots, always early. Runs the garage on the corner and talks to everyone like they already agreed with him." });
-    const del = el("button", "mini danger", "Remove");
-    del.onclick = () => { state.embeds.splice(index, 1); save(); render(); };
-    $(".fieldhead", box).append(del);
-    main.append(box);
-  });
-  const addEmbed = el("button", "go", "Add an embed");
-  addEmbed.onclick = () => { state.embeds.push(""); save(); render(); };
-  main.append(addEmbed);
+  sectionHeading(main, stepTitle("cast", "The cast"),
+    "Everybody the story needs besides the leads. Naming them stops the model from inventing somebody else. Never add a person whose existence is itself a secret.", TIPS.cast);
+  main.append(askRows(main, "cast", "Add a person"));
+  const lines = rowsOf("cast").map((c) => Card.embed(c.embed)).filter(Boolean).join("\n");
+  if (lines) shipCard(main, "The embeds as they ship", lines);
 }
 
 /* ------------------------------------------------------------- scenario */
 function renderScenario() {
-  const main = $("#main");
-  const section = SECTIONS.find((s) => s.id === "scenario");
-  sectionHeading(main, "Step 6 · The scenario", section.blurb, TIPS.scenario);
+  const main = $("#main"), card = toCard();
+  const part = (id, text) => {
+    const s = section(id);
+    main.append(el("hr", "enginerule"));
+    sectionHeading(main, s.title, s.blurb, null);
+    askAll(main, id);
+    if (id === "world")
+      state.characters.forEach((_, index) => main.append(ask(`char.${index}.part`, ["part", charName(index), PART_HELP, { rows: 3 }], index)));
+    shipCard(main, "The block as it ships", text);
+  };
+  sectionHeading(main, stepTitle("scenario", "The scenario"), "Four pieces, in the order they ship.", TIPS.scenario);
+  part("story", Card.story(card));
+  part("engine", Card.engine(card));
+  part("world", Card.world(card));
+  part("rulesblock", Card.scenarioRules(card));
+}
 
-  const head = el("div", "fieldhead enginehead");
-  head.append(el("h3", null, "The plot engine"));
-  head.append(tip("One block, required on every card. It keeps the world moving on its own, breaks sex loops by having the character end the scene and push the story, and says how to keep making new stories once the main one is over."));
-  main.append(head);
-  main.append(el("p", "help", "Short answers. They are written into the block in the shape the method fixes."));
-
-  for (const [id, label, help, opts = {}] of section.fields) {
-    if (!opts.plotEngine) continue;
-    main.append(fieldBox(id, swap(label.replace(/^Plot engine · /, ""), current()), swap(help, current()),
-      value(`char.0.${id}`),
-      (v) => { state.characters[0].values[id] = v; state.characters[0].choice[id] = "mine"; }, opts));
+/* ---------------------------------------------------------- rule blocks */
+function renderRules() {
+  const main = $("#main"), card = toCard();
+  sectionHeading(main, stepTitle("rules", "Rule blocks"), "Fixed text that goes inside the card, right after the scenario rules.", TIPS.rules);
+  for (const [name, text] of [["The always 21 rule", ALWAYS_21], ["Kinks Matter", Card.kinksMatter(card)]]) {
+    const fixed = el("div", "card");
+    const head = el("div", "fieldhead");
+    head.append(el("h3", null, name), el("span", "badge", "every card"));
+    fixed.append(head, el("pre", "rulebox", text));
+    main.append(fixed);
   }
-
-  const preview = el("div", "card");
-  const previewHead = el("div", "fieldhead");
-  previewHead.append(el("h3", null, "The block as it ships"));
-  previewHead.append(tip("The fixed shape with your answers in it. Only the contents change."));
-  preview.append(previewHead);
-  preview.append(el("pre", "output", plotEngine() || "Fill the place, who lives there, and what the character wants, and the block appears here."));
-  main.append(preview);
-
-  main.append(el("hr", "enginerule"));
-  const plotsHead = el("div", "fieldhead enginehead");
-  plotsHead.append(el("h3", null, "The plots"));
-  plotsHead.append(tip("The story runs as numbered plots. There are no acts. Plots 1 and 2 start active, so they are the two pressures that reach {{user}} first."));
-  main.append(plotsHead);
-
-  main.append(fieldBox("plots_opening", "The opening line",
-    swap(section.fields.find((f) => f[0] === "plots_opening")[2], current()),
-    value("char.0.plots_opening"),
-    (v) => { state.characters[0].values.plots_opening = v; state.characters[0].choice.plots_opening = "mine"; },
-    { placeholder: section.fields.find((f) => f[0] === "plots_opening")[3].placeholder }));
-
-  const fixed = el("div", "card");
-  const fixedHead = el("div", "fieldhead");
-  fixedHead.append(el("h3", null, "The six run rules"));
-  fixedHead.append(el("span", "badge", "always included"));
-  fixedHead.append(tip("Fixed text. They go into every card exactly as written, so there is nothing to decide here."));
-  fixed.append(fixedHead);
-  fixed.append(el("pre", "rulebox", PLOT_RUN_RULES.join("\n")));
-  main.append(fixed);
-
-  state.plots.forEach((plot, index) => {
-    const card = el("div", "card");
-    const cardHead = el("div", "cardhead");
-    cardHead.append(el("h3", null, `Plot ${index + 1}`));
-    if (index < 2) cardHead.append(el("span", "badge", "active from the start"));
-    if (state.plots.length > 2) {
-      const del = el("button", "mini danger", "Remove");
-      del.onclick = () => { state.plots.splice(index, 1); save(); render(); };
-      cardHead.append(del);
-    }
-    card.append(cardHead);
-    const title = el("input", "acttitle");
-    title.placeholder = "What this plot is called";
-    title.value = plot.title || "";
-    title.oninput = () => { plot.title = title.value; save(); renderRail(); };
-    card.append(title);
-    card.append(fieldBox(`plot${index}`, "The bullets",
-      "Four to nine, one fact per line, every one a full sentence that says who does what. {{user}} is in every plot: it happens where {{user}} is, or {{user}} learns of it from the character, or {{user}} finds evidence. The last line starts \"This plot ends when\" and names an event the GameMaster can see in the scene.",
-      value(`plot.${index}.bullets`), (v) => { plot.bullets = v; },
-      { rows: 7, placeholder: "Dessel sends two men to the bar on collection nights.\nBelle pays them out of the till and writes it down as breakage.\nDelia has started asking why the Tuesday takings never match.\nThis plot ends when the debt is paid off, Dessel is driven off, or Dessel takes the bar." }));
-    main.append(card);
-  });
-  const add = el("button", "go", "Add another plot");
-  add.onclick = () => { state.plots.push({ title: "", bullets: "" }); save(); render(); };
-  main.append(add);
+  for (const rule of RULE_MENU) {
+    const box = el("div", "card");
+    const label = el("label", "toggle");
+    const on = el("input");
+    on.type = "checkbox";
+    on.checked = !!state.rules[rule.id];
+    on.onchange = () => { state.rules[rule.id] = on.checked; save(); render(); };
+    label.append(on, el("span", null, rule.name));
+    box.append(label);
+    box.append(el("p", "help", rule.why));
+    if (rule.slots && state.rules[rule.id])
+      for (const [id, slotLabel, slotHelp, placeholder] of rule.slots)
+        box.append(ask(`narrator.${id}`, [`narrator_${id}`, slotLabel, slotHelp, { short: true, placeholder }]));
+    box.append(el("pre", "rulebox", rule.id === "narrator" ? Card.narrator(card) : RULE_BLOCKS[rule.id]));
+    main.append(box);
+  }
 }
 
 /* -------------------------------------------------------------- secrets */
 function renderSecrets() {
-  const main = $("#main");
-  const section = SECTIONS.find((s) => s.id === "scenario");
-  sectionHeading(main, "Step 7 · The gated secrets",
-    "The facts the character hides. None of them may appear in the greeting, the profile, the embeds, or anywhere in the Hard Rules the player can trigger — the foreshadowing ladder points at them with objects and slips instead.",
-    TIPS.secrets);
-
-  for (const id of ["secrets_who", "gated"]) {
-    const [, label, help, opts = {}] = section.fields.find((f) => f[0] === id);
-    main.append(fieldBox(id, label, swap(help, current()), value(`char.0.${id}`),
-      (v) => { state.characters[0].values[id] = v; state.characters[0].choice[id] = "mine"; },
-      { ...opts, rows: id === "gated" ? 6 : undefined }));
-  }
-
-  const preview = el("div", "card");
-  preview.append(el("h3", null, "The block as it ships"));
-  preview.append(el("pre", "output", gatedBlock() || "Nothing yet."));
-  main.append(preview);
-}
-
-/* ------------------------------------------------------------- greeting */
-function renderGreeting() {
-  const main = $("#main");
-  sectionHeading(main, "Step 8 · The greeting",
-    "{{user}}'s first time meeting everybody. Introduce who is who and where they are through the narration, end on one hook that hands {{user}} a single decision, and do not pilot {{user}}. The opening has to match the Hard Rules opening line.",
-    TIPS.greeting);
-
-  const section = SECTIONS.find((s) => s.id === "scenario");
-  const [, label, help, opts = {}] = section.fields.find((f) => f[0] === "greeting");
-  main.append(fieldBox("greeting", label, swap(help, current()), value("char.0.greeting"),
-    (v) => { state.characters[0].values.greeting = v; state.characters[0].choice.greeting = "mine"; },
-    { ...opts, rows: 10 }));
-
-  main.append(fieldBox("openingCast", "Who is in the opening scene",
-    "One stat line per character in the scene, one per line. If nobody else is there, leave it empty and the line seeds as N/A.",
-    value("cast.opening"), (v) => { state.openingCast = v; },
-    { rows: 3, placeholder: "Belle; ♀; ⧗ 32; 📏 5'4\"; ☮ runs the bar, a stranger to {{user}}; 👚 work shirt, jeans, bar apron; ☠ behind the bar, counting the till, not looking up" }));
-
-  const html = el("div", "card");
-  html.append(toggleSwitch("tipsy.chat is using HTML for this card", !!state.tipsyHtml,
-    (on) => { state.tipsyHtml = on; save(); render(); }));
-  const htmlWhy = el("div", "fieldhead");
-  htmlWhy.append(el("p", "help", "Off, the tipsy greeting is the same words with <p></p> between paragraphs. On, the same words go out as HTML in his layout. The json and the png always keep the plain greeting."));
-  htmlWhy.append(tip("Only the markup changes. The words never do."));
-  html.append(htmlWhy);
-  if (state.tipsyHtml)
-    html.append(el("p", "note", "The method does not say how a hidden []:# tracker goes inside the HTML, so those lines ship as they are, one per line. Nothing has been invented for them."));
-  main.append(html);
-
-  const note = el("div", "card");
-  note.append(el("h3", null, "Added to the end for you"));
-  note.append(el("p", "help", "The time, the stat lines, and every tracker at its start value. Fill in the real values for this first scene once you paste it."));
-  note.append(el("pre", "output", trackerSeed()));
-  main.append(note);
-
-  const out = el("div", "card");
-  out.append(el("h3", null, state.tipsyHtml ? "The tipsy greeting, as HTML" : "The tipsy greeting"));
-  out.append(el("pre", "output", greetingTipsy() || "Nothing yet."));
-  main.append(out);
-}
-
-/* ----------------------------------------------------------- rules file */
-function renderRules() {
-  const main = $("#main");
-  sectionHeading(main, "Step 9 · The rules file",
-    "The rule blocks ship as their own file beside the card. The Hard Rules never repeat them and the scenario never holds them.",
-    TIPS.rules);
-
-  const fixed = el("div", "card");
-  const head = el("label", "toggle");
-  const box = el("input");
-  box.type = "checkbox";
-  box.checked = true;
-  box.disabled = true;
-  head.append(box, el("span", null, "The always 21 rule"));
-  head.append(el("span", "badge", "always on"));
-  fixed.append(head);
-  const why = el("div", "fieldhead");
-  why.append(el("p", "help", "It heads the stack in every rules file, word for word."));
-  why.append(tip("This block is the rule. Never paraphrase it, never write a replacement."));
-  fixed.append(why);
-  fixed.append(el("pre", "rulebox", ALWAYS_21));
-  main.append(fixed);
-
-  for (const rule of RULE_MENU) {
-    const card = el("div", "card");
-    const label = el("label", "toggle");
-    const tick = el("input");
-    tick.type = "checkbox";
-    tick.checked = !!state.rules[rule.id];
-    tick.onchange = () => { state.rules[rule.id] = tick.checked; save(); render(); };
-    label.append(tick, el("span", null, rule.name));
-    card.append(label);
-    const reason = el("div", "fieldhead");
-    reason.append(el("p", "help", rule.why));
-    reason.append(tip("Ticking it adds the block below to the rules file, word for word."));
-    card.append(reason);
-    card.append(el("pre", "rulebox", rule.id === "texting" ? `[TEXT MESSAGE FORMAT:\n${RULE_BLOCKS.texting}]` : RULE_BLOCKS[rule.id]));
-    if (rule.slots && state.rules[rule.id]) {
-      card.append(el("p", "help", "This block has blanks. Anything you leave empty keeps its bracket in the file rather than being invented for you."));
-      for (const [id, slotLabel, slotHelp, placeholder] of rule.slots)
-        card.append(fieldBox(`narrator_${id}`, slotLabel, slotHelp, value(`narrator.${id}`),
-          (v) => { state.narrator[id] = v; }, { short: true, placeholder }));
-    }
-    main.append(card);
-  }
-
-  const out = el("div", "card");
-  const outHead = el("div", "fieldhead");
-  outHead.append(el("h3", null, `${leadName()}_Rules.txt`));
-  outHead.append(tip("Delivered beside the card, as its own file."));
-  out.append(outHead);
-  out.append(el("pre", "output", rulesFile()));
-  main.append(out);
+  const main = $("#main"), s = section("secrets");
+  sectionHeading(main, stepTitle("secrets", s.title), s.blurb, TIPS.secrets);
+  askAll(main, "secrets");
+  shipCard(main, "The block as it ships", Card.secrets(toCard()));
 }
 
 function toggleSwitch(label, checked, onChange) {
@@ -1393,61 +1037,110 @@ function renderAiSwitch() {
   slot.append(tip(TIPS.ai));
 }
 
+
 /* ------------------------------------------------------------- trackers */
 function renderTrackers() {
   const main = $("#main");
-  sectionHeading(main, "Step 10 · Trackers",
-    "The status lines the card keeps under every reply. Keep them few: each one has to change what the GameMaster does. Every change is tied to something that happens in the scene, never to a time word.",
-    TIPS.trackers);
+  sectionHeading(main, stepTitle("trackers", "Trackers"),
+    "The time and a stat line for everybody in the scene are in every card. Add a tracker of your own only when the story turns on it.", TIPS.trackers);
+  main.append(askRows(main, "tracker", "Add a tracker"));
+  shipCard(main, "The block as it ships", Card.tracker(toCard()));
+}
 
-  const fixed = el("div", "card");
-  const head = el("div", "fieldhead");
-  head.append(el("h3", null, "The Scene Continuity Tracker"));
-  head.append(el("span", "badge", "every card"));
-  head.append(tip("The time, the stat line for everybody in the scene, and the rules that keep the format intact. Fixed text."));
-  fixed.append(head);
-  fixed.append(el("pre", "rulebox", `${TRACKER_HEAD}\n\n${TRACKER_RULES}`));
-  main.append(fixed);
+/* ------------------------------------------------------------- greeting */
+function renderGreeting() {
+  const main = $("#main"), s = section("greeting");
+  sectionHeading(main, stepTitle("greeting", s.title), s.blurb, TIPS.greeting);
+  pickRow(main, "The style", "Pick one before you write.", GREETING_STYLES, [state.style], (id, on) => { state.style = on ? id : ""; save(); render(); });
+  askAll(main, "greeting");
+  shipCard(main, "The greeting as it ships", Card.greeting(toCard()));
+  const html = el("div", "card");
+  html.append(toggleSwitch("tipsy.chat is using HTML for this card", !!state.tipsyHtml, (on) => { state.tipsyHtml = on; save(); render(); }));
+  html.append(el("p", "help", "Off, the tipsy greeting is the same words with <p></p> between paragraphs. On, the same words go out as HTML. The other files always keep the plain greeting."));
+  main.append(html);
+}
 
-  for (const tracker of TRACKER_KIT) {
-    const comesWithPlots = !!tracker.withPlots;
-    const live = liveTrackers().some((t) => t.id === tracker.id);
-    const card = el("div", "card");
-    const label = el("label", "toggle");
-    const tick = el("input");
-    tick.type = "checkbox";
-    tick.checked = live;
-    tick.disabled = comesWithPlots;
-    tick.onchange = () => { state.trackers[tracker.id] = tick.checked; save(); render(); };
-    label.append(tick, el("span", null, `${tracker.icon} ${tracker.name}`));
-    if (comesWithPlots) label.append(el("span", "badge", "comes with the plots"));
-    else if (tracker.every) label.append(el("span", "badge", "every card"));
-    card.append(label);
-    const why = el("div", "fieldhead");
-    why.append(el("p", "help", tracker.what));
-    why.append(tip(comesWithPlots ? "It is in the card as soon as the card has plots." : "Tick it only when the card has something for it to track."));
-    card.append(why);
-    if (live) {
-      card.append(fieldBox(`start_${tracker.id}`, "Start value, as it appears in the greeting",
-        "", state.trackerStart[tracker.id] ?? tracker.start ?? "",
-        (v) => { state.trackerStart[tracker.id] = v; }, { short: true, placeholder: tracker.start }));
-      if (tracker.rule) {
-        card.append(el("p", "help", "Its update rule is fixed text:"));
-        card.append(el("pre", "rulebox", tracker.rule));
-      } else {
-        card.append(fieldBox(`rule_${tracker.id}`, "Update rule",
-          tracker.ruleHelp || "One plain paragraph. Tie every change to an event the GameMaster can see in the scene.",
-          value(`trackrule.${tracker.id}`), (v) => { state.trackerRules[tracker.id] = v; }, { rows: 3 }));
-      }
-      card.append(el("p", "note", trackerLine(tracker)));
-    }
-    main.append(card);
+/* ----------------------------------------------------------- promo page */
+function renderPromo() {
+  const main = $("#main"), s = section("promo");
+  sectionHeading(main, stepTitle("promo", s.title), s.blurb, TIPS.promo);
+  const on = el("div", "card");
+  on.append(toggleSwitch("Make a promo page for this card", state.promo.on, (v) => { state.promo.on = v; save(); render(); }));
+  main.append(on);
+  if (!state.promo.on) return;
+
+  const look = state.promo.look;
+  const card = el("div", "card");
+  const head = el("div", "cardhead");
+  head.append(el("h3", null, "The look"));
+  const roll = el("button", "mini", "Roll another look");
+  roll.onclick = () => { state.promo.look = Promo.rollLook(); save(); render(); };
+  head.append(roll);
+  card.append(head);
+  const colors = el("div", "swatches");
+  for (const [id, label] of Promo.COLORS) {
+    const wrap = el("label", "swatch");
+    const input = el("input");
+    input.type = "color";
+    input.value = look[id];
+    input.oninput = () => { look[id] = input.value; save(); drawPromo(); };
+    wrap.append(input, el("span", null, label));
+    colors.append(wrap);
   }
+  card.append(colors);
+  for (const [id, label, options] of [["body", "Body font", Object.keys(Promo.FONTS)], ["head", "Headline font", Object.keys(Promo.FONTS)], ["motif", "Backdrop", Object.keys(Promo.MOTIFS)]])
+    card.append(pickList(label, options.map((o) => [o, o]), look[id], (v) => { look[id] = v; save(); drawPromo(); }));
+  main.append(card);
+
+  askAll(main, "promo");
+  main.append(el("h3", "castheading", say("Graphics from {Name}'s life")));
+  main.append(el("p", "help", "Two to four. A graphic that would fit another character is the wrong one."));
+  const add = askRows(main, "device", "Add a graphic", (box, index) =>
+    box.append(pickList("What it is", Object.entries(Promo.DEVICES), state.lists.device[index].kind || "letter", (v) => { state.lists.device[index].kind = v; save(); drawPromo(); })));
+  if (state.lists.device.length < 4) main.append(add);
 
   const out = el("div", "card");
-  out.append(el("h3", null, "The block as it ships"));
-  out.append(el("pre", "output", trackerBlock()));
+  out.append(el("h3", null, "The page"));
+  const stage = el("div", "stage");
+  stage.id = "stage";
+  out.append(stage);
+  const row = el("div", "row buttons");
+  row.append(copyButton(() => Promo.promoHtml(toPage())));
+  out.append(row);
   main.append(out);
+  main.oninput = () => { if (activeSection === "promo") drawPromo(); };
+  drawPromo();
+}
+function pickList(label, options, picked, onPick) {
+  const wrap = el("div", "row");
+  wrap.append(el("label", null, label));
+  const select = el("select");
+  for (const [id, text] of options) {
+    const option = el("option", null, text);
+    option.value = id;
+    option.selected = id === picked;
+    select.append(option);
+  }
+  select.onchange = () => onPick(select.value);
+  wrap.append(select);
+  return wrap;
+}
+// This site allows no inline styles and no outside pictures, and it should stay
+// that way. So the page is parsed on the side, each style is set by script, and
+// a picture shows as a box with its slot name in it.
+function drawPromo() {
+  const stage = $("#stage");
+  if (!stage) return;
+  const parsed = new DOMParser().parseFromString(Promo.promoHtml(toPage()).replace(/(<[^>]*?) style="/g, '$1 data-look="'), "text/html");
+  const copy = (from) => {
+    if (from.nodeType === 3) return document.createTextNode(from.data);
+    const picture = from.tagName === "IMG";
+    const node = el(picture ? "div" : from.tagName.toLowerCase(), picture ? "shotslot" : null, picture ? from.getAttribute("alt") : null);
+    node.style.cssText = from.dataset.look || "";
+    if (!picture) for (const child of from.childNodes) if (child.nodeType === 1 || child.nodeType === 3) node.append(copy(child));
+    return node;
+  };
+  stage.replaceChildren(...[...parsed.body.children].map(copy));
 }
 
 /* ----------------------------------------------------------------- tags */
@@ -1459,7 +1152,7 @@ function pickedTags() {
 
 function renderTags() {
   const main = $("#main");
-  sectionHeading(main, "Step 11 · Tags", `Tick what fits. ${TAG_LIMIT} at most on a card, and the card has to earn every one.`, TIPS.tags);
+  sectionHeading(main, stepTitle("tags", "Tags"), `Tick what fits. ${TAG_LIMIT} at most on a card, and the card has to earn every one.`, TIPS.tags);
   const picked = pickedTags();
   const counter = el("p", "note", `${picked.length} of ${TAG_LIMIT} picked.`);
   const clear = el("button", "mini danger", "Clear all");
@@ -1505,7 +1198,7 @@ function renderAI() {
   sectionHeading(main, "AI assist", null, TIPS.ai);
   const pitch = el("div", "card");
   pitch.append(el("p", "blurb",
-    "Optional. Write everything in plain English, then run Enhance. The model is handed the whole build — the templates you picked, every blank in the Hard Rules, the plots, the trackers — and writes what is missing."));
+    "Optional. Write everything in plain English, then run Enhance. The model is handed the whole build and writes what is missing."));
   pitch.append(el("p", "warnline",
     "You do not use what the AI gives you as is. Use it as a starting point — edit, rewrite, expand. If you publish a bot written entirely by AI, people WILL notice, and they will NOT have a good time."));
   main.append(pitch);
@@ -1609,12 +1302,17 @@ function renderAI() {
     state.ai.instruction, (v) => { state.ai.instruction = v; },
     { tip: "This rides along with your lore and your written fields." }));
 
+  const lore = el("div", "card");
+  lore.append(toggleSwitch("Let the AI invent the lore and the secrets you left empty", !!state.ai.fillLore, (on) => { state.ai.fillLore = on; save(); render(); }));
+  lore.append(el("p", "help", "Off, an empty question stays yours, and the history file marks it as open. The name is always yours."));
+  main.append(lore);
+
   const blanks = blanksList();
   const go = el("button", "go", "Enhance the card");
   go.onclick = () => confirmThenEnhance(go, main);
   main.append(go);
   main.append(el("p", "note",
-    `${blanks.length} blank${blanks.length === 1 ? "" : "s"} to write, and ${registry().filter((e) => e.get().trim()).length} field${registry().filter((e) => e.get().trim()).length === 1 ? "" : "s"} already written. Nothing you typed is overwritten: where you wrote something, the AI version lands beside yours in Review and you pick which one exports. Run it again later and anything the AI has already written is left alone.`));
+    `${blanks.length} blank${blanks.length === 1 ? "" : "s"} to write. Nothing you typed is overwritten: where you wrote something, the AI version lands beside yours in Review and you pick which one exports. Run it again later and anything the AI has already written is left alone.`));
 }
 
 function row(label, tipText) {
@@ -1750,188 +1448,127 @@ function versionCol(pair, which, title, text) {
   col.append(el("p", "coltext", text || "—"));
   for (const hit of lintText(text)) {
     const warn = el("p", "lint");
-    warn.append(el("strong", null, `Step 0 — ${hit.label}: `));
+    warn.append(el("strong", null, `Safety check, ${hit.label}: `));
     warn.append(document.createTextNode(`“${hit.found.join("”, “")}”`));
     col.append(warn);
   }
   return col;
 }
 
+
 /* --------------------------------------------------------------- export */
-function buildTipsyTxt() {
-  return [
-    "== HARD RULES ==",
-    "",
-    hardText() || "[nothing yet]",
-    "",
-    "== BACKGROUND ==",
-    "",
-    [buildDescriptionWithoutHardRules(), buildScenario()].filter(Boolean).join("\n\n"),
-    "",
-    "== GREETING ==",
-    "",
-    greetingTipsy() || "[nothing yet]",
-  ].join("\n");
+// The check the method runs before a card is delivered: the size of every
+// block, then every line worth another look.
+function renderCheck(main) {
+  const rows = Card.sizes(toCard());
+  const off = rows.filter((r) => r.bad), style = allLintHits(STYLE_LINTS);
+  const card = el("div", "card" + (off.length ? " warn" : ""));
+  card.append(el("h3", null, "The check"));
+  const table = el("div", "sizes");
+  for (const r of rows) {
+    table.append(el("span", null, r.label));
+    const goal = r.low ? `${r.low.toLocaleString("en-US")} to ${r.high.toLocaleString("en-US")}` : r.high ? `${r.high.toLocaleString("en-US")} at most` : "";
+    table.append(el("span", r.bad ? "off" : null, `${r.size.toLocaleString("en-US")} ${r.unit}${r.bad ? `, too ${r.bad} (${goal})` : ""}`));
+  }
+  card.append(table);
+  for (const hit of style) {
+    const line = el("p", "help");
+    line.append(el("strong", null, `${hit.where}: `));
+    line.append(document.createTextNode(`“${hit.found.join("”, “")}”. ${hit.why}`));
+    card.append(line);
+  }
+  main.append(card);
 }
 
-// The tipsy file keeps the Hard Rules in their own section, so the background
-// holds the profiles and the scenario only.
-function buildDescriptionWithoutHardRules() {
-  const whole = buildDescription();
-  const rules = hardText();
-  return rules && whole.startsWith(rules) ? whole.slice(rules.length).trim() : whole;
+function cardFiles() {
+  const name = leadName().replace(/[\\/:*?"<>|]+/g, "").trim() || "Card", card = toCard();
+  const files = [
+    [`${name}_Card.txt`, Card.cardFile(card)],
+    [`${name}_tipsy.txt`, buildTipsyTxt()],
+    [`${name}_sillytavern.json`, JSON.stringify(Card.sillyTavern(card), null, 2)],
+    [`${name}.json`, JSON.stringify(buildSiteJson(), null, 2)],
+    [`${name}_History.txt`, historyFile()],
+  ];
+  if (state.promo.on) files.push([`${name}_Craveu.html`, Promo.promoHtml(toPage())], [`${name}.md`, Promo.promoMd(toPage())]);
+  return { name, files };
 }
-
-function buildCardJson() {
-  const name = leadName();
-  return {
-    spec: "",
-    spec_version: "",
-    avatar: "",
-    tags: pickedTags(),
-    state: 5,
-    style: 1,
-    nsfw: pickedTags().some((t) => /^nsfw$/i.test(t)),
-    gender: ((state.characters[0].values.gender || "").toLowerCase() === "male") ? 1 : 2,
-    tg_bot_token: "",
-    tg_bot_username: "",
-    discord_bot_token: "",
-    discord_bot_client_id: "",
-
-    char_name: "",
-    char_persona: "",
-    world_scenario: "",
-    char_greeting: "",
-    example_dialogue: "",
-
-    name,
-    description: buildDescription(),
-    personality: "",
-    char_intro: value("char.0.char_intro") || "",
-    creator_notes: "",
-    scenario: buildScenario(),
-    first_mes: greetingPlain(),
-    mes_example: "",
-    opening_scene: "",
-  };
-}
-
-// The png carries one flat card, the way the importers read it.
-function buildFlatCard() {
-  return {
-    name: leadName(),
-    description: buildDescription(),
-    personality: "",
-    scenario: buildScenario(),
-    first_mes: greetingPlain(),
-    mes_example: "",
-    creator_notes: "",
-    system_prompt: "",
-    post_history_instructions: "",
-    alternate_greetings: [],
-    tags: pickedTags(),
-    creator: state.meta.creator || "",
-    character_version: state.meta.version || "",
-  };
-}
-
 
 function renderExport() {
   const main = $("#main");
   sectionHeading(main, "Export the card", null, TIPS.export);
-  const hits = allLintHits();
+  const stop = (title, text, label, to) => {
+    const warn = el("div", "card warn");
+    warn.append(el("h3", null, title));
+    warn.append(el("p", "help", text));
+    const jump = el("button", "go", label);
+    jump.onclick = () => { activeSection = to; render(); };
+    warn.append(jump);
+    main.append(warn);
+  };
+  const hits = allLintHits(), age = ageProblem();
   if (hits.length) {
-    const warn = el("div", "card warn");
-    warn.append(el("h3", null, `${hits.length} unresolved safety check${hits.length > 1 ? "s" : ""}`));
-    warn.append(el("p", "help", "Open Review to see each one in place."));
-    const jump = el("button", "go", "Go to Review");
-    jump.onclick = () => { activeSection = "review"; render(); };
-    warn.append(jump);
-    main.append(warn);
+    stop(`${hits.length} unresolved safety check${hits.length > 1 ? "s" : ""}`, "Each one is below, in the field it sits in.", "Back to the lore", "bible");
+    const card = el("div", "card warn");
+    for (const hit of hits) {
+      const line = el("p", "help");
+      line.append(el("strong", null, `${hit.where}: `));
+      line.append(document.createTextNode(`“${hit.found.join("”, “")}”. ${hit.why}`));
+      card.append(line);
+    }
+    main.append(card);
   }
-
-  const left = hardBlanks();
-  if (left) {
-    const warn = el("div", "card warn");
-    warn.append(el("h3", null, `${left} blank${left === 1 ? "" : "s"} still open in the Hard Rules`));
-    warn.append(el("p", "help", "Every one of them takes its line out of the file. That is allowed, so this is a heads-up, not a stop."));
-    const jump = el("button", "ghost", "Back to the Hard Rules");
-    jump.onclick = () => { activeSection = "hard"; render(); };
-    warn.append(jump);
-    main.append(warn);
+  if (age) stop("An age is too low", age, "Back to the lore", "bible");
+  if (state.promo.on) {
+    const open = Promo.openSlots(toPage());
+    if (open.length) stop("The promo page still needs art", open.join(", "), "Back to the promo page", "promo");
   }
-
-  const name = leadName();
-  const lead = state.characters[0];
+  renderCheck(main);
 
   const meta = el("div", "card");
-  const metaHead = el("div", "fieldhead");
-  metaHead.append(el("h3", null, "Who made it"));
-  metaHead.append(tip("Written into the png, where importers show it. Both are optional."));
-  meta.append(metaHead);
+  meta.append(el("h3", null, "Who made it"));
   meta.append(fieldBox("creator", "Creator", "Your name or handle, as you want it on the card.",
     state.meta.creator || "", (v) => { state.meta.creator = v; }, { short: true }));
-  meta.append(fieldBox("version", "Card version", "For example 1.0. Bump it when you re-upload a card you have changed.",
-    state.meta.version || "", (v) => { state.meta.version = v; }, { short: true, placeholder: "1.0" }));
-  meta.append(fieldBox("char_intro", "Card intro", "The short blurb the sites show under the card. It never spoils anything.",
-    value("char.0.char_intro"), (v) => { lead.values.char_intro = v; lead.choice.char_intro = "mine"; },
-    { rows: 3, placeholder: "In this experience, you wait in line at a beach snack cart while a tourist yells at the shy woman running it." }));
+  meta.append(fieldBox("version", "Card version", "Change it when you upload the card again.",
+    state.meta.version || "", (v) => { state.meta.version = v; }, { short: true, placeholder: "v6" }));
   main.append(meta);
 
+  const lead = state.characters[0];
   const box = el("div", "card");
   const boxHead = el("div", "fieldhead");
   boxHead.append(el("h3", null, "Download"));
-  boxHead.append(tip("The txt is the paste-from file, split into the three sections tipsy.chat asks for. The json is for linkin.love and CraveU. The rules file ships beside the card. Add a picture on step 1 and you get the png as well."));
+  boxHead.append(tip("The Card txt is the whole card in order. The tipsy txt is split into the three boxes tipsy.chat asks for. The sillytavern json is the character file, and the other json is for linkin.love and CraveU."));
   box.append(boxHead);
-
-  const files = [`${name}_tipsy.txt`, `${name}.json`, `${name}_Rules.txt`];
-  if (lead.image) files.push(`${name}.png`);
-  box.append(el("p", "help", `One zip holding ${files.join(", ")}.`));
+  const { name, files } = cardFiles();
+  const names = files.map(([file]) => file).concat(lead.image ? [`${name}.png`] : []);
+  const list = el("ul", "ridelist");
+  names.forEach((file) => list.append(el("li", null, file)));
+  box.append(list);
   if (!lead.image) box.append(el("p", "note", "Add a picture on step 1 and the card comes as a .png too, with the character written inside the file."));
-
   const grab = el("button", "go", "Download the card (.zip)");
+  grab.disabled = !!age;
   grab.onclick = async () => {
     grab.disabled = true;
     try {
-      const out = [
-        { name: `${name}_tipsy.txt`, bytes: textBytes(buildTipsyTxt()) },
-        { name: `${name}.json`, bytes: textBytes(JSON.stringify(buildCardJson(), null, 2)) },
-        { name: `${name}_Rules.txt`, bytes: textBytes(rulesFile()) },
-      ];
-      if (lead.image) {
-        const png = await toPngBytes(lead.image);
-        out.push({ name: `${name}.png`, bytes: embedCard(png, buildFlatCard()) });
-      }
-      downloadBlob(`${name}.zip`, makeZip(out));
-      status(`Saved ${name}.zip — ${out.map((f) => f.name).join(", ")} inside.`);
+      const now = cardFiles();
+      const out = now.files.map(([file, text]) => ({ name: file, bytes: textBytes(text) }));
+      if (lead.image) out.push({ name: `${now.name}.png`, bytes: embedCard(await toPngBytes(lead.image), Card.sillyTavern(toCard()).data) });
+      downloadBlob(`${now.name}.zip`, makeZip(out));
+      status(`Saved ${now.name}.zip.`);
     } catch (err) { status(err.message, true); }
     finally { grab.disabled = false; }
   };
   box.append(grab);
   main.append(box);
 
-  const show = (title, text, tipText) => {
-    const card = el("div", "card");
-    const head = el("div", "fieldhead");
-    head.append(el("h3", null, title));
-    if (tipText) head.append(tip(tipText));
-    card.append(head);
-    card.append(el("pre", "output", text || "Nothing written yet."));
-    const copy = el("button", "ghost", "Copy it");
-    copy.onclick = async () => {
-      await navigator.clipboard.writeText(text);
-      copy.textContent = "Copied";
-      setTimeout(() => (copy.textContent = "Copy it"), 1500);
-    };
-    card.append(copy);
-    main.append(card);
+  const show = (title, text) => {
+    const card = shipCard(main, title, text, "Nothing written yet.");
+    card.append(copyButton(() => text));
   };
-
-  show(`${name}_tipsy.txt`, buildTipsyTxt(), "Paste the three sections into tipsy.chat's Hard Rules, Background and Greeting boxes.");
-  show("Description", buildDescription(), "The Hard Rules once at the top, then the profiles, then the embeds. This is the Description field on linkin.love and CraveU.");
-  show("Scenario", buildScenario(), "The plot engine, the numbered plots, the gated secrets, then the tracker. No rule blocks in here.");
-  show("Greeting", greetingPlain(), "The plain greeting, as the json and the png carry it.");
-  show(`${name}_Rules.txt`, rulesFile(), "Delivered beside the card as its own file.");
+  const card = toCard();
+  show("Description", Card.description(card));
+  show("Scenario", Card.scenario(card));
+  show("Greeting", Card.greeting(card));
+  show(`${name}_tipsy.txt`, buildTipsyTxt());
 
   const buttons = el("div", "row buttons");
   const saveWork = el("button", "ghost", "Save your work (.json)");
@@ -1945,9 +1582,9 @@ function renderExport() {
     const file = picker.files[0];
     if (!file) return;
     try {
-      const text = await file.text();
-      const parsed = JSON.parse(text);
+      const parsed = JSON.parse(await file.text());
       if (!parsed || !parsed.characters) throw new Error("That file is not a builder save.");
+      if (!parsed.lists) throw new Error("That save is from the old method. Its fields are different, so it cannot be opened here.");
       if (!confirm("Replace everything in the builder with that saved build?")) return;
       localStorage.setItem(STORE, JSON.stringify(parsed));
       location.reload();
@@ -1957,41 +1594,34 @@ function renderExport() {
   const wipe = el("button", "ghost danger", "Start over");
   wipe.onclick = () => {
     if (!confirm("Erase everything in this builder and start a new character?")) return;
+    // The names of this card are used up now.
+    const spent = [...state.characters.map((_, i) => value(`char.${i}.first_name`)), ...rowsOf("cast").map((c) => Card.embedWho(c.embed).name)];
+    const all = usedNames().split(",").concat(spent).map((n) => n.trim()).filter(Boolean);
+    setUsedNames([...new Set(all)].join(", "));
     localStorage.removeItem(STORE);
     location.reload();
   };
   buttons.append(saveWork, loadWork, picker, wipe);
   main.append(buttons);
-
-  const note = el("div", "fieldhead");
-  note.append(el("p", "help", "Everything saves to your device. Nothing is uploaded."));
-  note.append(tip("Save your work keeps both versions of every field so you can carry on later; it is not the card itself."));
-  main.append(note);
+  main.append(el("p", "help", "Everything saves to your device. Nothing is uploaded."));
 }
 
 /* ------------------------------------------------------------------ main */
 let lastRendered = null;
-
+const PAGES = {
+  bible: () => renderSection("bible"), profile: () => renderSection("profile"), psych: () => renderSection("psych"),
+  hard: renderHard, cast: renderCast, scenario: renderScenario, rules: renderRules, secrets: renderSecrets, trackers: renderTrackers,
+  greeting: renderGreeting, tags: renderTags, promo: renderPromo, ai: renderAI, review: renderReview, export: renderExport,
+};
 function render() {
   const main = $("#main");
   const sameStep = lastRendered === activeSection;
   const scrollWas = window.scrollY;
   lastRendered = activeSection;
   main.innerHTML = "";
+  main.oninput = null;
   renderRail();
-  if (activeSection === "bible" || activeSection === "profile" || activeSection === "psych")
-    renderSection(SECTIONS.find((s) => s.id === activeSection));
-  else if (activeSection === "hard") renderHard();
-  else if (activeSection === "side") renderSideCast();
-  else if (activeSection === "scenario") renderScenario();
-  else if (activeSection === "secrets") renderSecrets();
-  else if (activeSection === "greeting") renderGreeting();
-  else if (activeSection === "rules") renderRules();
-  else if (activeSection === "trackers") renderTrackers();
-  else if (activeSection === "tags") renderTags();
-  else if (activeSection === "ai") renderAI();
-  else if (activeSection === "review") renderReview();
-  else renderExport();
+  (PAGES[activeSection] || renderExport)();
   if (sameStep) requestAnimationFrame(() => window.scrollTo(0, scrollWas));
   else window.scrollTo(0, 0);
 }
@@ -2010,76 +1640,64 @@ function status(message, bad = false) {
   if (message && !bad) setTimeout(() => { bar.className = "status"; }, 4000);
 }
 
-// Every blank in the build, by key. This is what the model is asked to fill,
-// and the keys come back in its reply so each answer lands in its own field.
+// Every blank the AI may fill, by key. The keys come back in its reply, so each
+// answer lands in its own field.
 function blanksList() {
-  return registry().filter((entry) => !entry.get().trim() && !aiOut(entry.key).trim());
+  return registry().filter((entry) => !entry.skip && !entry.get().trim() && !aiOut(entry.key).trim());
 }
-
 function blanksSheet() {
-  const lines = blanksList().map((entry) => {
-    const hint = entry.hint || (entry.help && !entry.label.includes(entry.help.slice(0, 20))
-      ? `${entry.label} — ${entry.help}` : entry.label);
-    return `${entry.key}: [FILL: ${hint}]`;
-  });
+  const lines = blanksList().map((entry) =>
+    `${entry.key}: [FILL: ${entry.label}.${entry.help ? ` ${entry.help}` : ""}${entry.opts.opt ? " Leave this line out when the card has no need for it." : ""}]`);
   if (!lines.length) return "";
   return [
-    "BLANKS — every line below is empty in the build. Fill each one: keep the key and the colon, replace the whole [FILL: ...] bracket with your writing. One answer per line unless the label asks for several lines, and then keep every line under that same key.",
+    "BLANKS. Every line below is empty in the build. Fill each one: keep the key and the colon, and replace the whole [FILL: ...] bracket with your writing. One answer per line unless the label asks for several lines, and then keep every line under that same key.",
     ...lines,
   ].join("\n");
 }
 
 // Everything the model needs that is not in the card text itself.
 function buildContext() {
-  const out = [];
-  const lead = state.characters[0];
-  const types = [...state.hard.types, ...state.hard.scenes]
-    .map((id) => [...PERSONALITY_TYPES, ...SCENE_TYPES].find((t) => t.id === id))
-    .filter(Boolean);
+  const out = [], card = toCard();
+  const types = [...Card.typesOf(card), ...(state.hard.cnc ? [CNC] : [])];
   if (types.length)
-    out.push(`HARD RULES TEMPLATES in this card: ${types.map((t) => `${t.label} (${t.cue})`).join("; ")}. The fixed lines of those templates are already in the file. You are filling their blanks and nothing else — never rewrite a fixed line, never add a rule.`);
-  if (state.hard.ageGap)
-    out.push("AGE GAP: this world treats an age gap as taboo, and the four age-gap lines are already in the file.");
-  if (state.hard.edited != null)
-    out.push("The author has edited the Hard Rules file by hand. Leave it alone.");
-  if (state.characters.length > 1)
-    out.push(`THE CAST with a full build: ${state.characters.map((c, i) => charName(i)).join(", ")}.`);
-  const secondary = state.secondary.map((p) => p.first_name).filter(Boolean);
-  if (secondary.length) out.push(`SECONDARY CHARACTERS: ${secondary.join(", ")}. They have no Hard Rules, so their Behavior during sex and Kinks fields carry that job.`);
-  const trackers = liveTrackers().map((t) => t.name);
-  if (trackers.length) out.push(`TRACKERS this card runs: ${trackers.join(", ")}.`);
-  const rules = RULE_MENU.filter((r) => state.rules[r.id]).map((r) => r.name);
-  out.push(`RULES FILE: the always 21 rule${rules.length ? `, ${rules.join(", ")}` : ""}. Write nothing that fights them.`);
+    out.push(`THE TYPE: ${types.map((t) => `${t.label} (${say(t.cue)})`).join("; ")}. The fixed lines of each type are already in the card. Fill their blanks and nothing else. What to decide for this type: ${types.map((t) => say(t.decide)).join(" ")}`);
+  if (state.hard.edited != null) out.push("The author has edited the Hard Rules by hand. Leave them alone.");
+  const plan = value("char.0.eng_plan").trim(), loop = value("char.0.eng_sex").trim();
+  if (plan) out.push(`WHAT IS GOING TO HAPPEN DURING PLAY, in the author's words. Turn it into the plot engine. Never hand it back as written, and add no story event that is not in it:\n${plan}`);
+  if (loop) out.push(`WHEN {{user}} KEEPS ASKING FOR SEX, the character does this, and the plot engine says so: ${loop}`);
+  const style = GREETING_STYLES.find((s) => s.id === state.style);
+  if (style) out.push(`GREETING STYLE: ${style.label}. ${style.cue}`);
+  const names = usedNames().trim();
+  if (names) out.push(`NAMES YOU MAY NOT GIVE TO ANYBODY NEW: ${names}.`);
   const tags = pickedTags();
-  if (tags.length) out.push(`TAGS the author picked — the card has to earn every one: ${tags.join(", ")}.`);
-  out.push("FIXED BLOCKS the tool assembles after you: the Hard Rules header, the six plot run rules, the gated secrets wrapper, the Scene Continuity Tracker, and the rules file. Do not write them and do not repeat them.");
+  if (tags.length) out.push(`TAGS the author picked, and the card has to earn every one: ${tags.join(", ")}.`);
+  out.push("THE BUILDER ASSEMBLES THESE AFTER YOU: the Hard Rules headings and fixed lines, the scenario rules, Kinks Matter, the rule blocks, the wrapper of the secrets, and the Scene Continuity Tracker. Do not write them and do not repeat them.");
   return out;
 }
 
-// The lore is the only thing not already in the card, so it rides along.
+// The lore is not in the card, so it rides along.
 function loreNotes() {
-  const bible = SECTIONS.find((s) => s.id === "bible");
-  return state.characters.map((character, index) => {
-    const lines = bible.fields
-      .filter(([id]) => (character.values[id] || "").trim())
-      .map(([id, label]) => `  ${swap(label, character)}: ${character.values[id].trim()}`);
+  const fields = section("bible").fields.filter(([id]) => !["first_name", "gender", "age"].includes(id));
+  return state.characters.map((_, index) => {
+    const lines = fields.map(([id, label]) => [say(label, index), value(`char.${index}.${id}`).trim()])
+      .filter(([, text]) => text).map(([label, text]) => `  ${label}: ${text}`);
     return lines.length ? `${charName(index)}:\n${lines.join("\n")}` : "";
   }).filter(Boolean).join("\n\n");
 }
 
 function unfinishedSteps() {
   return activeSteps()
-    .filter((step) => !["ai", "review", "export"].includes(step.id))
+    .filter((step) => !["ai", "review", "export", "promo", "cast", "trackers", "secrets"].includes(step.id))
     .map((step) => ({ step, status: stepState(step.id) }))
     .filter(({ status }) => status.state !== "done");
 }
 
 function confirmThenEnhance(button, main) {
   main.querySelectorAll(".precheck").forEach((n) => n.remove());
-  if (!state.hard.types.length && !state.hard.scenes.length) {
+  if (!hasType()) {
     const card = el("div", "card precheck warn");
-    card.append(el("h3", null, "No Hard Rules template picked yet"));
-    card.append(el("p", "help", "The Hard Rules file is the method. Picking the templates is a real decision, and it is not the AI's to make — pick them on step 2 first."));
+    card.append(el("h3", null, "No type picked yet"));
+    card.append(el("p", "help", "The type decides how the character behaves, and that is not the AI's to pick. Pick it on step 2 first."));
     const jump = el("button", "go", "Go to the Hard Rules");
     jump.onclick = () => { activeSection = "hard"; render(); };
     card.append(jump);
@@ -2128,6 +1746,9 @@ async function enhanceAll(button) {
   const anything = registry().some((entry) => entry.get().trim());
   if (!anything) return status("Write something first — the model works from what you put in.", true);
 
+  // A card carries three locks, so the ones that are missing are blanks too.
+  while (state.hard.edited == null && state.lists.lock.length < LOCKS_MIN) state.lists.lock.push({});
+
   button.disabled = true;
   const label = button.textContent;
   button.textContent = "Writing…";
@@ -2162,9 +1783,6 @@ async function enhanceAll(button) {
   }
 }
 
-// Read the reply. Every answer arrives as "key: value", and a value may run
-// over several lines until the next key, so both the one-line fields and the
-// list fields come home intact.
 function readReply(reply) {
   const text = String(reply || "").replace(/```[a-z]*\n?/gi, "");
   const known = byKey();
@@ -2226,14 +1844,12 @@ function download(filename, text) {
   URL.revokeObjectURL(url);
 }
 
+
 document.addEventListener("click", (e) => { if (!e.target.closest(".qmark")) hideTips(); });
 window.addEventListener("scroll", hideTips, true);
 
-// A build from the old method is still in this browser. It cannot be folded
-// into this one — the fields are different — so it is left untouched and the
-// author is told where it is.
 if (hasOldSave() && !localStorage.getItem(STORE)) {
-  setTimeout(() => status("A build from the old method is still saved in this browser. The method changed, so it is not loaded here — the old builder's save is untouched.", true), 400);
+  setTimeout(() => status("A build from the old method is still saved in this browser. The method changed, so it is not loaded here. The old save is untouched.", true), 400);
 }
 
 render();

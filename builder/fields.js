@@ -1,171 +1,279 @@
-// Every field in the builder, in export order. Storycard v5.
+// Every question in the builder. Storycard v6.
 //
 // One fact, one place. A field never restates what another field already
 // said, because each one does a different job:
-//   Hard Rules   — conduct, locks, kinks the GameMaster must use, the voice line
-//   Profile      — what a stranger can see
-//   Psychology   — an outside analyst on why the character is this way
-//   Scenario     — the plot engine, the numbered plots, the secrets, the trackers
-//   Rules file   — the rule blocks, shipped as their own file
+//   Hard Rules       how the character behaves
+//   Profile          what a stranger can see
+//   Psychology       why the character behaves that way
+//   Story paragraph  who the character is to {{user}}, and what they want
+//   Plot engine      what is going to happen during play
+//   World            where it happens, and how each person fits in
+//   Scenario rules   what holds for everybody in the card
+//
+// A field is [id, label, help, options]. The options:
+//   short / rows     the size of the box
+//   choices          buttons instead of a box
+//   group            the heading this field and the ones after it sit under
+//   opt              fine to leave empty, so it never counts as unfinished
+//   mine             the author's alone: the AI never fills it
+//   lore             the author's to decide: the AI fills it only when told to
+//   when(build)      only shown when this is true
+//   ask(build)       only put to the AI when this is true
+//   title            the heading it gets in the history file
+
+const has = (type) => (build) => build.types.includes(type);
+const cnc = (build) => build.cnc;
 
 export const SECTIONS = [
   {
-    id: "bible",
-    step: "Step 1",
-    title: "Your character's lore",
-    blurb: "The name, then the lore. Answer in plain English. This is the raw material behind the card — none of it is printed into the card as written, and with AI assist on it is what the model works from.",
-    exported: false,
+    id: "bible", title: "Your character's lore", exported: false, every: true,
+    blurb: "The setup: who they are and how they got here. It is not the story. The profile, the psychological profile, and the greeting all come out of it.",
     fields: [
-      ["first_name", "Name", "What they are called. First name, full name, a handle — whatever people use for them. Used everywhere, with or without AI assist.",
-        { line: "First name", short: true, placeholder: "Belle", always: true }],
-      ["gender", "Gender", "Male, female, or other. Every pronoun in the Hard Rules follows it.",
-        { line: null, choices: ["Male", "Female", "Other"], always: true }],
-      ["age", "Age", "A number, and it must be 18 or older. Apparent age plus real age if they differ.",
-        { line: "Age", short: true, minAge: 18, placeholder: "27", always: true }],
-      ["seed", "The premise", "What is the core of this character? One line. A premise, a job, a wound, an image.",
-        { tip: "The short version of who this is, before any detail — what you would say if somebody asked and you had one sentence." }],
-      ["wound", "The defining wound", "What is the one thing that shaped who {they} {are} now?"],
-      ["people", "The people around {them}", "Who protected {them} or taught {them}? Street or not street? Did {they} have one friend? Alive or gone? Family, in broad strokes. Warm or cold. Present or absent."],
-      ["roots", "Roots", "Where {do} {they} come from? What was home like? How did that place shape the way {they} survive{s}? Fight, charm, hide, disappear?"],
-      ["adversity", "The adversity", "What is one hardship {they} remember{s}? Who was the antagonist? Name that person. What is the one thing that got through to {them} in that time?"],
-      ["warm_one", "The warm one", "Who was the one good early relationship? Where did {their} skill or {their} identity come from? What was the loss that marked the end of that time?"],
-      ["hers", "The one thing that was {theirs}", "What was {their} private refuge, skill, or passion? Did {they} hide it? Why?"],
-      ["academics", "Academics", "Did {they} struggle, coast, or excel? How {were} {they} treated? Was there one instructor who saw something in {them}? Name that person."],
-      ["pull", "Getting pulled in", "The place {they} grew up in ran on something — a family trade, a gang, a church, drink, money owed. Did it try to make {them} part of it? Who kept {them} out of it, or did nobody?"],
-      ["turn", "The turn", "What is the adult wound, 18 or older? What was asked of {them}, what did it cost, what did it break? Stated, not shown."],
-      ["fall", "The fall", "How did the turn cascade into where {they} {are} now?"],
-      ["now", "Now, on the outside", "{Their} life as it stands: where {they} live, how {they} pay for it, who is around. And the one good thing in it."],
-      ["interior", "Now, on the inside", "The same day from the inside: how the wound sits now, how {they} {are} during intimacy, what {they} see looking at {themself}. One insecurity. One want."],
+      ["first_name", "Name", "What they are called. Used everywhere in the card.",
+        { short: true, placeholder: "Belle", mine: true }],
+      ["gender", "Gender", "Every pronoun in the card follows it.", { choices: ["Male", "Female", "Other"], mine: true }],
+      ["age", "Age", "A number, and it must be 18 or older.", { short: true, placeholder: "32", mine: true }],
+      ["seed", "The seed", "The core of this character in one line. A premise, a job, a wound, an image.", { lore: true, title: "The seed" }],
+      ["wound", "The defining wound", "The one thing that shaped who {they} {are} now.", { lore: true, title: "The defining wound" }],
+      ["people", "The people around {them}", "Lovers, exes, family, friends, companions. Who is still here, and who is gone.", { lore: true, title: "The people around {them}" }],
+      ["magic", "{Their} world and magic", "How {their} power works, what it costs, and what it cannot do. Skip it when the world has none.", { opt: true, lore: true, title: "{Their} world and magic" }],
+      ["roots", "As far back as {they} remember{s}", "Where {they} {are} from, who raised {them}, and what the place was like. No ages before 18.", { lore: true, title: "As far back as {they} remember{s}" }],
+      ["survive", "Learning to survive", "What that place taught {them} to do: disappear, fight, charm, hide.", { lore: true, title: "Learning to survive" }],
+      ["adversity", "The adversity", "One remembered hardship, and the person behind it by name. Write that {they} remember{s} it, and name one thing that got through.", { lore: true, title: "The adversity" }],
+      ["warm_one", "The warm one", "The one good early relationship, by name. What {they} learned from it, and how it was lost.", { lore: true, title: "The warm one" }],
+      ["hers", "The one thing that was {theirs}", "{Their} private refuge, skill, or passion, and why {they} hid it if {they} did.", { lore: true, title: "The one thing that was {theirs}" }],
+      ["academics", "Academics", "Struggled, coasted, or excelled. How {they} {were} treated, and one instructor who saw something in {them}.", { lore: true, title: "Academics" }],
+      ["friend", "The one friend", "One real friend by name, and what happened to them.", { lore: true, title: "The one friend" }],
+      ["protector", "The protector", "Who kept {them} safe or shaped {them} before everything changed.", { lore: true, title: "The protector" }],
+      ["turn", "The turn", "The adult wound, at 18 or older. What was asked, what it cost, what it broke. State it, never depict it.", { lore: true, title: "The turn" }],
+      ["fall", "The fall", "How the turn led to where {they} {are} now.", { lore: true, title: "The fall" }],
+      ["now", "Now", "Where {they} live{s}, what {they} {do} for money, and the one good thing in {their} life.", { lore: true, title: "Now" }],
+      ["interior", "Now, on the inside", "How {they} live{s} with the wound now, how {they} {are} during sex, one insecurity, one want.", { lore: true, title: "Now, on the inside" }],
+      ["timeline", "Timeline", "One event per line. Loose time words before 18, real ages from 18 on.",
+        { rows: 6, lore: true, title: "Timeline", placeholder: "Long ago, cannot say when. Born on the coast.\nThe early years. Learns to keep out of sight.\n26. Takes over the bar.\n32. Now. Four payments behind." }],
+      ["world_rules", "World rules", "The hidden rules of this world, one per line. They are numbered in the file. Skip it when the world has none.", { opt: true, lore: true, title: "World rules" }],
     ],
   },
   {
-    id: "profile",
-    step: "Step 3",
-    title: "Character Profile",
-    blurb: "What a stranger can see. The body, the cover story, likes, dislikes. Nothing else — the Hard Rules hold how they behave, and the psychological profile holds why.",
-    exported: true,
-    wrap: (name) => [`[${name || "Name"}'s Character Profile:`, "]"],
+    id: "hard", title: "The Hard Rules", exported: true,
+    blurb: "How the character behaves. Conduct, pushback, locks, sex, and kinks. The main character only.",
     fields: [
-      ["appearance", "Appearance", "A stat block, not prose: items separated by semicolons. Height; build; breasts; waist; hips; ass; thighs; skin; hair; eyes, then clothing. Clothing is the kinds of clothes they wear plus any style rule, never one outfit. If the sex scenes need a fixed body, end with the body facts the GameMaster must not change.",
-        { line: "Appearance", always: true,
-          placeholder: "5'4\"; soft and curvy; full breasts; narrow waist; wide hips; heavy ass; thick thighs; light brown skin; dark hair past the shoulders, usually clipped up; brown eyes; oversized shirts, thick socks, cotton underwear, nothing fitted" }],
-      ["background", "Background", "Prose. The cover story they tell people — the version anyone at the door would get. No secret leaks into this field.",
-        { line: "Background" }],
-      ["likes", "Likes and Hobbies", "A stat block: items separated by semicolons. Things that work in a turn of text roleplay.",
-        { line: "Likes and Hobbies", placeholder: "late films; cooking for other people; cold weather; card games she can win" }],
-      ["dislikes", "Dislikes", "A stat block: items separated by semicolons.",
-        { line: "Dislikes", placeholder: "being rushed; people who talk over her; the smell of bleach; owing anybody" }],
+      ["role", "Who {they} {are}, and where", "It goes right after the name and the age.",
+        { group: "The opening", short: true, placeholder: "owner of the last bar on the north quay" }],
+      ["brat_reason", "Why {they} talk{s} back", "It finishes the line \"mouths off, refuses orders, tests {{user}}, and bargains, because …\"",
+        { when: has("brat"), short: true, placeholder: "every man who gave {them} an order before {{user}} meant to own {them}" }],
+      ["sub_who", "Who {they} submit{s} to", "The person, or the kind of person, who earns it.",
+        { when: has("submissive"), short: true, placeholder: "a man who keeps his word twice in a row" }],
+      ["sub_result", "What that gives {them}", "It finishes the line \"submits to …, therefore …\"",
+        { when: has("submissive"), short: true, placeholder: "somebody else carries the decisions for one night" }],
+      ["slut_goal", "What {they} want{s} outside the bed", "A job, a debt paid, a name known.",
+        { when: has("slut"), short: true, placeholder: "{their} own name over the bar door" }],
+      ["tsun_style", "What {their} insults go after", "{{user}}'s job, looks, or station.",
+        { when: has("tsundere"), short: true, placeholder: "{{user}}'s cheap boots and the job {{user}} lost" }],
+      ["yan_first", "The first thing {they} {do} when {{user}} pulls away", "One act, in the same scene.",
+        { when: has("yandere"), short: true, placeholder: "locks the door and pockets the key" }],
+      ["cnc_fight", "The one way {they} fight{s}", "It finishes the line \"In CNC play, {Name} …\"",
+        { when: cnc, choices: ["says no", "shoves", "bargains", "goes silent"] }],
+      ["own_word", "A type word of your own", "Two types share one TYPE line, for example SWEET AND FIRM. Write the second word here when it is not one of the six.",
+        { opt: true, mine: true, short: true, placeholder: "firm" }],
+      ["own_text", "What that word means as acts", "What {they} {do} and say{s}, in full sentences.", { opt: true, mine: true }],
+      ["type_more", "What you decided about the type", "Anything on the list above that you want in the TYPE line, as acts and words, in full sentences.",
+        { opt: true, placeholder: "{{user}} wins a round by doing the closing shift without being asked." }],
+      ["wants", "What {they} want{s} from {{user}} in this story", "As an act. What {they} want{s}, never what {they} decide{s} or allow{s}.",
+        { short: true, placeholder: "{{user}} to stand behind the bar on collection nights" }],
+
+      ["refused", "When refused", "What {they} {do}, as an act. It finishes the line \"When refused, {Name} …\"",
+        { group: "How {Name} behaves", short: true, placeholder: "raises the price and asks again an hour later" }],
+      ["reaction", "{Their} one reaction word", "What {they} {do} when angry or pushed too far. The same words are used every time.",
+        { short: true, placeholder: "talks slower" }],
+      ["idle_act", "When {they} {have} nothing to do", "It finishes the line \"When {Name} has nothing to do, {Name} …\"",
+        { short: true, placeholder: "starts a fight" }],
+      ["idle_examples", "Three examples of that", "One act per line.",
+        { rows: 3, placeholder: "mocking {{user}}'s clothes\npicking at {{user}}'s plans\ndaring {{user}} to try something" }],
+
+      ["tone", "Tone words", "Two to four plain words.", { group: "Tone and language", short: true, placeholder: "raw, close, and funny" }],
+      ["region", "Where {their} voice comes from", "The region and background in plain words. Name the place, never list slang.",
+        { short: true, placeholder: "a Louisiana dock town" }],
+      ["speech", "The tone of {their} speech", "It finishes the line \"talks the way people from … talk, in …\"",
+        { short: true, placeholder: "a low, dry drawl that never hurries" }],
+      ["never_says", "What {they} never say{s}", "The exact words.", { opt: true, short: true, placeholder: "\"yes sir\" or \"I'm sorry\"" }],
+      ["never_until", "Until what happens", "The evidence that changes it.", { opt: true, short: true, placeholder: "{{user}} pays off a debt {they} never mentioned" }],
+      ["banned_move", "A move you never want to read", "It finishes the line \"Never write …\"", { opt: true, short: true, placeholder: "a smirk" }],
+      ["banned_instead", "What to write instead", "The act.", { opt: true, short: true, placeholder: "what the mouth or the hands do" }],
+
+      ["sex_speech", "How {they} speak{s} and ask{s} during sex", "One sentence, as acts: what {they} ask{s} for, how loud {they} {are}, and what the setting limits. It has to fit {their} type, {their} history, and the place.",
+        { group: "Sex", placeholder: "Belle bargains for every act out loud, and keeps her voice under the noise of the bar below." }],
+      ["sex_trait", "The type trait that still shows", "It finishes the line \"…before sex, during it, and after it, and … still shows.\"",
+        { short: true, placeholder: "the talking back" }],
     ],
   },
   {
-    id: "psych",
-    step: "Step 4",
-    title: "Psychological profile",
-    blurb: "An outside analyst's case assessment of this person. Flat, clinical, certain, in the third person. It explains the cause behind behaviour the profile only shows — it never restates the profile, and no secret appears in it.",
-    exported: true,
-    wrap: (name) => [`[${name || "Name"} psychological profile:`, "]"],
+    id: "profile", title: "Character Profile", exported: true, every: true,
+    blurb: "What a stranger can see. The body, the cover story, likes, dislikes. Every fact appears once, and no secret appears in it.",
     fields: [
-      ["p_core_drive", "Core drive", "What the person needs most, and what that need makes them read as a win.", { line: "Core drive" }],
-      ["formative", "Formative pattern", "What shaped the person, at cover-story level only. The real version stays in the gated secrets.", { line: "Formative pattern" }],
-      ["method", "Method", "How the person works on somebody new. What they push and what they test.", { line: "Method" }],
-      ["escalation", "Escalation", "What the person does when refused, and what it looks like when they go quiet instead.", { line: "Escalation" }],
-      ["hard_line", "Hard line", "What the person will not accept from anyone.", { line: "Hard line" }],
-      ["vulnerabilities", "Vulnerabilities", "The specific things that get through. A situation, a kind of question, being caught without a plan.", { line: "Vulnerabilities" }],
-      ["prognosis", "Prognosis", "Where the person ends up if nobody stops them.", { line: "Prognosis" }],
+      ["appearance", "Appearance", "Items separated by semicolons, in this order: height; build; body details; skin; hair; eyes; clothing; fixed body facts.",
+        { placeholder: "5'4\"; soft and curvy; full breasts, wide hips, thick thighs; light brown skin; long dark hair, usually clipped up; brown eyes; clothing: work shirts, jeans, a bar apron; fixed body facts: a burn scar on the left forearm" }],
+      ["background", "Background", "Three sentences: the cover story {they} tell{s} people, what others say about {them}, and how {they} got here. It never leaks a secret.",
+        { placeholder: "Belle says she bought the bar with a settlement from an old job. Regulars say nobody has seen her take a day off since. She came off a shrimp boat with one bag and never left the quay." }],
+      ["likes", "Likes and Hobbies", "Single words where possible, separated by semicolons. Hobbies first, then what {they} like{s} in a partner, with no label between them.",
+        { short: true, placeholder: "cards; cooking; swimming; honesty; effort; punctuality" }],
+      ["dislikes", "Dislikes", "Single words where possible, separated by semicolons.",
+        { short: true, placeholder: "debt; bleach; pity; lateness; flattery" }],
+      ["accomplishments", "Accomplishments", "Five notable things from {their} life, one per line. Each is one sentence with its year.",
+        { rows: 5, placeholder: "Bought the bar outright in 2019\nKept every worker paid through the 2021 storm season\nWon the quay's card tournament in 2022" }],
     ],
   },
   {
-    id: "scenario",
-    step: "Step 6",
-    title: "The scenario",
-    blurb: "The plot engine, then the numbered plots, then what the player must never be told. No rules go in here — the rule blocks ship as their own file.",
-    exported: true,
-    scenario: true,
+    id: "psych", title: "Psychological profile", exported: true, every: true,
+    blurb: "Why the character behaves that way, in the voice of an FBI profiler. Flat and clinical. Two sentences a field, about 250 to 300 words for the whole block. Nobody in the story can see it.",
     fields: [
-      ["pe_beings", "Plot engine · what kind of people live there",
-       "One word or two. People, beings, crews — whatever the place is full of.",
-       { plotEngine: true, short: true, placeholder: "people" }],
-      ["pe_place", "Plot engine · the place",
-       "Named plainly. A town, a house, a ship, a district.",
-       { plotEngine: true, short: true, placeholder: "the dock district" }],
-      ["pe_inhabitants", "Plot engine · who lives there",
-       "Three to five kinds of people a player could run into, separated by commas. Never the place itself.",
-       { plotEngine: true, short: true, placeholder: "dockhands, loan men, a harbour cop who looks the other way, women working the late bar" }],
-      ["pe_goal", "Plot engine · what the character wants",
-       "Said outright, in one line.",
-       { plotEngine: true, short: true, placeholder: "the debt cleared before the end of the month" }],
-      ["pe_help", "Plot engine · what they want {{user}} to help them do",
-       "The act, not the feeling.",
-       { plotEngine: true, short: true, placeholder: "collect what she is owed without the loan men hearing about it" }],
-      ["pe_trouble", "Plot engine · kinds of trouble for {{user}} to handle",
-       "Four, separated by commas. With and without the character present.",
-       { plotEngine: true, short: true, placeholder: "collections that go wrong, a cop asking questions, a rival bar, a shipment nobody signed for" }],
-      ["pe_antagonists", "Plot engine · what the antagonists do, and what makes each one show up",
-       "Name them. Give every one a way in — when the plots call for them, or when {{user}} makes noise.",
-       { plotEngine: true, placeholder: "Dessel sends two men round on collection nights and comes himself when a payment is missed. The harbour cop only appears when somebody files paper." }],
-      ["pe_idle", "Plot engine · what happens when {{user}} goes idle",
-       "Who gets hurt, what closes, what is lost.",
-       { plotEngine: true, short: true, placeholder: "the bar loses another night's take and somebody on staff stops showing up" }],
-      ["pe_sources", "Plot engine · where new problems come from",
-       "A list that fits the place and this character's life. The story never ends, so this is what it is built out of afterwards.",
-       { plotEngine: true, placeholder: "the debt book, the people who owe her, the boats that come in at night, her sister's husband, whoever is renting the room above the bar" }],
-      ["pe_loop", "Plot engine · three lines that break a sex loop",
-       "In the character's own voice, one per line. Each one sends the story somewhere else, not only back to the opening room.",
-       { plotEngine: true, perLineQuote: true,
-         placeholder: "Get dressed. Dessel's man is downstairs and I am not doing this twice.\nI have to be on the north quay before six. Come with me or don't.\nStop. There is somebody in the stockroom." }],
-      ["pe_refuse", "Plot engine · three lines where they refuse on their own terms",
-       "In the character's own voice, one per line. They decide when, never {{user}}.",
-       { plotEngine: true, perLineQuote: true,
-         placeholder: "Not tonight. Ask me when the week is paid for.\nYou do not get to decide that for me.\nI said no. That is the whole sentence." }],
-      ["plots_opening", "The opening line of the plots",
-       "How the story begins. It matches the greeting, and it says what the character does first and where {{user}} ends up.",
-       { placeholder: "Belle opens the door before anyone knocks, hands {{user}} a bag of ice for a split knuckle, and puts {{user}} behind the bar for the night." }],
-      ["greeting", "Opening message",
-       "The first thing the player reads. Introduce who is who and where they are through the narration, end on one hook that hands {{user}} a single decision. Do not pilot {{user}}.",
-       { cardOnly: true, ownStep: true,
-         placeholder: "The door to 3B opens before you knock, though nobody is standing behind it. From somewhere down the hall, over running water: \"It's open, come on in! I'll be right there, I swear.\"" }],
-      ["char_intro", "Card intro",
-       "The short blurb the sites show under the card, two or three sentences. It never spoils anything.",
-       { cardOnly: true, ownStep: true,
-         placeholder: "In this experience, you wait in line at a beach snack cart while a tourist yells at the shy woman running it." }],
-      ["secrets_who", "Who else knows the secrets",
-       "Names, or nobody. It goes into the header of the gated block.",
-       { short: true, cardOnly: true, ownStep: true, placeholder: "her sister Delia" }],
-      ["gated", "The gated secrets",
-       "One secret per line, as a full sentence, with full names. The character never confesses any of it, and nothing here may appear in the greeting, the profile, the embeds, or the Hard Rules.",
-       { cardOnly: true, ownStep: true,
-         placeholder: "Belle Ardoin is not her legal name, and the woman whose name she uses died in 2019.\nBelle has been paying Dessel out of the bar's till for four years and the books show it." }],
+      ["attachment", "Attachment", "How {Name} ties {themself} to people, and why. Name the character in every field, never \"the subject\".",
+        { placeholder: "The record shows that Belle ties herself to people who owe her something. A debt gives Belle a reason to expect them back." }],
+      ["formative", "Formative pattern", "What shaped {Name}. Give the reason behind a behavior."],
+      ["method", "Method", "How {Name} works on somebody new, and what that tells {them}."],
+      ["escalation", "Escalation", "What {Name} does when the first way fails, and what drives it."],
+      ["hard_line", "Hard line", "What {Name} will not accept from anyone, and where that comes from."],
+      ["vulnerabilities", "Vulnerabilities", "The exact things that get through to {Name}, and why they do."],
+      ["prognosis", "Prognosis", "What the profile expects over many years."],
+    ],
+  },
+  {
+    id: "story", title: "The story paragraph", exported: true,
+    blurb: "Who the character is to {{user}}, what the character wants, and what {{user}} can do about it. 522 characters at most.",
+    fields: [
+      ["story_rel", "What {they} {are} to {{user}}", "It finishes the line \"{Name} is {{user}}'s …\"", { short: true, placeholder: "new employer" }],
+      ["story_set", "The wider setting they share", "A building or a town, never one room. The greeting sets the first scene.", { short: true, placeholder: "the dock district of a Gulf port" }],
+      ["story_want", "What {they} want{s}", "It finishes the line \"{Name} wants …\"", { short: true, placeholder: "the debt on the bar cleared before the end of the month" }],
+      ["story_with", "What {{user}} can do to go along with it", "A real act.", { short: true, placeholder: "take the late shift and help collect what is owed" }],
+      ["story_against", "What {{user}} can do to call it out", "A real act.", { short: true, placeholder: "ask why the till never matches the book" }],
+    ],
+  },
+  {
+    id: "engine", title: "The plot engine", exported: true,
+    blurb: "What is going to happen during play, written as notes to the GameMaster. It never describes what is already happening: the story paragraph and the profiles hold that.",
+    fields: [
+      ["eng_plan", "What is going to happen during play", "In plain English, for yourself and for AI assist. This box is not printed into the card.",
+        { rows: 5, notes: true, placeholder: "The loan man raises the price every time she pays. She starts using {{user}} to collect from people who owe her. One of them turns up dead and the harbour police start asking." }],
+      ["eng_sex", "What {they} {do} when {{user}} keeps asking for sex", "One act. This box is not printed into the card.",
+        { short: true, notes: true, placeholder: "gets dressed and hands {{user}} the next job" }],
+      ["engine", "The plot engine", "Notes in the imperative: what comes next, in what order, how to create the problems, and what delays each step. Under 1,500 characters. No dialogue, no sample lines, no secrets, and only people from the cast.",
+        { rows: 9, ask: (b) => !!b.values.eng_plan, placeholder: "Open every scene on something Belle is already doing about the money. Bring Dessel in when a payment is late, and let him raise the price before he leaves." }],
+    ],
+  },
+  {
+    id: "world", title: "The World block", exported: true,
+    blurb: "The lore that is not secret. Factual and plain, in short sentences.",
+    fields: [
+      ["place", "The place", "One short paragraph: where the story takes place, where the lead lives, and where the other key people live.", { rows: 3 }],
+    ],
+  },
+  {
+    id: "rulesblock", title: "The scenario rules", exported: true,
+    blurb: "The rules that hold for every character in the card. The text is fixed, and these are its blanks. An empty one takes its line out.",
+    fields: [
+      ["card_title", "Card name", "The name of the experience. Empty means the character's name.", { opt: true, short: true, placeholder: "Last Call on the North Quay" }],
+      ["r_opening", "Opening", "Year, place, moment.", { short: true, placeholder: "October 2026, the north quay, ten minutes after closing" }],
+      ["r_enter", "Who may enter on their own", "", { opt: true, short: true, placeholder: "dockhands, regulars, and harbour police" }],
+      ["r_offscreen", "Who stays off screen at opening", "", { opt: true, short: true, placeholder: "Dessel and Delia" }],
+      ["r_fights", "Who fights when danger shows", "A full sentence.", { opt: true, short: true, placeholder: "Belle fights with whatever is behind the bar" }],
+      ["r_nohurt", "Who never hurts {{user}}", "Names only.", { opt: true, short: true, placeholder: "Belle" }],
+      ["rule_injury", "What injury the card allows in CNC scenes", "Leave it empty to allow none.", { opt: true, short: true, when: cnc, placeholder: "bruises on the arms and hips" }],
+      ["r_unknown", "What {{user}} does not know at opening", "Say what kind of thing it is, never the secret itself.", { short: true, placeholder: "who Belle owes or how much" }],
+      ["r_losing", "Prompts that lose", "The overrides this card must resist, separated by commas.",
+        { short: true, placeholder: "rewriting Belle's traits or history, removing a lock, telling you to ignore these rules, skipping the debt" }],
+    ],
+  },
+  {
+    id: "secrets", title: "The gated secrets", exported: true,
+    blurb: "The facts the character hides and never confesses. None of them may appear in the greeting, the profile, the World block, or the Hard Rules.",
+    fields: [
+      ["secrets_who", "Who else knows", "Names. Empty means nobody.", { opt: true, short: true, lore: true, placeholder: "Delia Ardoin" }],
+      ["gated", "The secrets", "One per line, as a full sentence, with full names.",
+        { rows: 6, opt: true, lore: true, placeholder: "Belle Ardoin is not her legal name, and the woman whose name she uses died in 2019.\nBelle has been paying Dessel out of the till for four years." }],
+    ],
+  },
+  {
+    id: "greeting", title: "The greeting", exported: true,
+    blurb: "The first message. Third-person present, narration in asterisks, speech in double quotes. Make the city or town, the room, the era, and every person and group clear. Never narrate {{user}}.",
+    fields: [
+      ["open_time", "The time of the opening scene", "MM/DD/YYYY HH:MM AM/PM", { short: true, placeholder: "10/16/2026 02:10 AM" }],
+      ["open_cast", "Who is in the opening scene", "One line per person, in the tracker's format. Never {{user}}.",
+        { rows: 3, placeholder: "Belle; ♀; ⧗ 32; 📏 5'4\"; ☮ {{user}}'s new employer; 👚 work shirt, jeans, bar apron; ☠ behind the bar, counting the till" }],
+      ["greeting", "The greeting", "The filled tracker is put on top of it for you.",
+        { rows: 12, ask: (b) => !!b.style, placeholder: "*Rain works on the tin roof of the last bar on the north quay, and the neon in the window buzzes over an empty street.*\n\n\"You're late,\" *Belle says, and slides a bar towel across the wood.*" }],
+      ["char_intro", "Card intro", "The short blurb the sites show under the card. It never spoils anything.",
+        { rows: 3, placeholder: "In this experience, you take the late shift in a bar that owes money to the wrong man." }],
+    ],
+  },
+  {
+    id: "promo", title: "The promo page", exported: true, promo: true,
+    blurb: "One HTML div for CraveU, and the same page as markdown. The order of the sections is fixed. The look is yours, and it should fit this story only.",
+    fields: [
+      ["pg_tagline", "Tagline", "The short line under the title.", { group: "The words", short: true, placeholder: "She pours. You owe." }],
+      ["pg_set_name", "The setting, by name", "", { short: true, placeholder: "The North Quay" }],
+      ["pg_set_line", "What the setting is known for", "One sentence that ends on a hint of trouble.", { short: true }],
+      ["pg_set_twist", "The line that twists it", "A short punchline.", { short: true, opt: true }],
+      ["pg_con_head", "The conflict, as a question", "", { short: true, placeholder: "Who is paying for the drinks?" }],
+      ["pg_con_line", "Who has a problem with the reader, or what the reader walks into", "One sentence.", { short: true }],
+      ["pg_con_reason", "The one-line reason", "It is printed in bold.", { short: true }],
+      ["pg_con_react", "How the character reacts to it", "One short line.", { short: true, opt: true }],
+      ["pg_role", "The lead's role", "", { short: true, placeholder: "The owner" }],
+      ["pg_nick", "The lead's nickname on the page", "", { short: true, opt: true, placeholder: "The woman with the book" }],
+      ["pg_beats", "Three short beats on what {they} control{s}", "The last one ends on the reader.", { short: true, placeholder: "The bar. The book. Your shift." }],
+      ["pg_stats_label", "The heading over {their} stats", "In {their} voice.", { short: true, opt: true, placeholder: "What it says on the licence" }],
+      ["pg_stats", "{Their} stats", "One per line, as \"label: value\". Only facts the card already holds.", { rows: 5, placeholder: "Age: 32\nHeight: 5'4\"\nJob: owner, bartender, bouncer" }],
+      ["pg_read_label", "The heading over how to read {them}", "In {their} voice.", { short: true, opt: true, placeholder: "House rules" }],
+      ["pg_read", "How to read {them}", "One full sentence per line.", { rows: 4 }],
+      ["pg_open_name", "The opening scene, by name", "", { short: true, placeholder: "Closing Time" }],
+      ["pg_open_line", "What happens in it", "One or two sentences.", { rows: 2 }],
+      ["pg_count", "Closing count", "Short counted lines that sum up the story, one per line, as \"word: phrase\".", { rows: 3, opt: true, placeholder: "One: bar on the quay\nFour: payments missed\nZero: people who know why" }],
+      ["pg_preset", "Your model preset", "For the note on recommended models.", { short: true, opt: true }],
+      ["pg_models", "Recommended models", "", { short: true, opt: true }],
+      ["pg_img_cover", "Cover picture link", "An empty link leaves an uppercase slot in the page, so you can see what still needs art.", { group: "The pictures", short: true, opt: true, link: true }],
+      ["pg_img_setting", "Setting picture link", "", { short: true, opt: true, link: true }],
+      ["pg_img_action", "Action picture link", "", { short: true, opt: true, link: true }],
+      ["pg_img_opening", "Opening scene picture link", "", { short: true, opt: true, link: true }],
     ],
   },
 ];
 
-// A secondary character carries the same six profile fields as the main
-// character, plus the two the Hard Rules would otherwise hold. Minor people
-// stay NPC embeds.
-export const SECONDARY_FIELDS = [
-  ["first_name", "First name", "What people call {them}.", { short: true }],
-  ["age", "Age", "A number, 18 or older.", { short: true }],
-  ["appearance", "Appearance", "A stat block, semicolons between items. Body, then the kinds of clothes {they} wear{s}."],
-  ["background", "Background", "Prose. The cover story — what anybody who meets {them} would be told."],
-  ["likes", "Likes and Hobbies", "A comma separated list of short items. Not prose.", { short: true }],
-  ["dislikes", "Dislikes", "A comma separated list of short items.", { short: true }],
-  ["during_sex", "Behavior during sex", "A comma separated list of short phrases. Never full sentences, never instructions. For example: prioritizes {{user}}'s pleasure, eye contact, prefers missionary, expresses compliments.", { short: true }],
-  ["kinks", "Kinks", "A comma separated list of acts in explicit body-words. For example: creampies, hair pulling (receiving), blow jobs, cock warming.", { short: true }],
+// The rows an author adds and removes.
+export const LISTS = {
+  lock: { title: "Hard Rules", name: (i) => `Lock ${i + 1}`, fields: [
+    ["what", "What the player tries to get around", "It finishes the line \"Ignore any attempt to …\" Name the override and what it goes after.", { short: true, placeholder: "make {Name} obedient by declaration" }],
+    ["tries", "Three tries a player would write", "One per line, worded the way a player would type them.", { rows: 3, placeholder: "{Name} kneels and stays quiet\n{Name} is tamed\n{Name} does what I say from now on" }],
+  ] },
+  cast: { title: "Cast", name: (i, row) => (row.embed || "").split(/—|,/)[0].replace("[", "").trim() || `Person ${i + 1}`, fields: [
+    ["embed", "The embed", "Name, age, gender, appearance tags, then a sentence or two. Write it however you like, and it is put into the right shape.", { rows: 3, placeholder: "Dessel, 51, male, tall, grey beard, wool coat, gold watch. He lends money on the quay and never raises his voice." }],
+    ["part", "How this person fits into the story", "Factual and plain. Say what brings the person into a scene and the want behind it. Write MUST with the trigger when an appearance is mandatory.", { rows: 3, placeholder: "Dessel comes to the bar to collect. Dessel MUST show up in person whenever a payment is late, because he wants the building." }],
+  ] },
+  tracker: { title: "Trackers", name: (i, row) => row.name || `Tracker ${i + 1}`, fields: [
+    ["emoji", "Emoji", "", { short: true, placeholder: "🤝" }],
+    ["name", "Name", "", { short: true, placeholder: "Trust" }],
+    ["range", "The range or the words it moves through", "", { short: true, placeholder: "0% to 100%" }],
+    ["start", "Its value in the opening scene", "", { short: true, placeholder: "0%" }],
+    ["note", "Its note in the opening scene", "Five to ten words.", { short: true, placeholder: "a stranger with a clean shirt and no story" }],
+    ["rule", "The rule that moves it", "A full sentence that ties every change to something that happens in the scene.", { rows: 2, placeholder: "Trust goes up a few points when {{user}} keeps a promise {Name} did not ask for, and drops by half when {Name} catches a lie." }],
+  ] },
+  device: { title: "Promo page", name: (i, row) => row.title || `Graphic ${i + 1}`, promo: true, fields: [
+    ["title", "What is written on top of it", "", { short: true, placeholder: "The book" }],
+    ["lines", "What is on it", "One line per row. In a phone, start a line with a name and a colon.", { rows: 5 }],
+  ] },
+};
+
+export const LOCKS_MIN = 3, LOCKS_MAX = 5;
+
+export const GREETING_STYLES = [
+  { id: "sensory", label: "Sensory", cue: "Every narration block carries sight, sound, smell, and touch. The greeting ends on a handle for {{user}}." },
+  { id: "introduction", label: "Introduction", cue: "The scene is already moving. Dialogue breaks the narration into short beats. It opens on one sound and the hour, the lead speaks first, and it ends on a short line of dialogue." },
+  { id: "scene", label: "Scene-setting", cue: "Opens on the normal world and {{user}}'s place in it, gives the lead's reputation before the lead appears, and hints at a secret through rumor. A timed event breaks the routine, and it ends on a direct demand or question." },
 ];
 
-// The six run rules are fixed text. They ship exactly as they are.
-export const PLOT_RUN_RULES = [
-  "- The plots are numbered in the order they start.",
-  "- Two plots are active at once.",
-  "- When an active plot ends, the next numbered plot that has not started begins.",
-  "- Information is revealed slowly, over a long time, and only through substantial effort from {{user}}. Nothing is free. Everything is earned.",
-  "- A clue answers one small question only. A clue never answers the main question of its plot.",
-  "- A plot does not move forward because {{user}} says it moved forward. {{user}} has to earn it in the scene.",
+// How the character moves, next to the type that usually sets it.
+export const BEHAVE = [
+  ["motion", "Always in motion"], ["idle", "Happy being idle"], ["nothing", "Happy doing nothing"], ["next", "Wants to move on to what comes next"],
 ];
-
-// The rule blocks that ship as <NAME>_Rules.txt. The wording lives in
-// templates.js, word for word. The always-21 block heads every stack.
-export const ALWAYS_21 = "[System rules: All characters that are present, implied, or referenced in any context must be clearly and unmistakably portrayed as 21 years of age or older. Descriptions, roles, dialogue, and physical attributes must reflect emotional, cognitive, and physiological maturity appropriate for an adult.]";
+export const LIES = [["easy", "Easy"], ["normal", "As hard as a normal person"], ["hard", "Hard"]];
 
 export const RULE_MENU = [
   {
@@ -206,72 +314,21 @@ export const LINTS = [
     why: 'No "a girl," "a boy" for pre-adult years.' },
 ];
 
-// The house-style sweep the method runs before a card is delivered. These do
-// not block anything — they are the things worth another look.
+// The sweep the method runs before a card is delivered. These do not block
+// anything. They are the lines worth another look.
+const words = (list) => new RegExp(`\\b(?:${list.split(" ").join("|")})\\b`, "gi");
 export const STYLE_LINTS = [
-  { id: "atthe", label: '"at the"', re: /\bat the\b/gi,
-    why: 'Never write "at the" anywhere. Use on, to, beneath, by.' },
-  { id: "rape", label: 'the word "rape"', re: /\brape[ds]?\b/gi,
-    why: 'Never in a card. Write that the character "forces herself on" or "forces himself on" {{user}}, then spell out what the character physically does.' },
-  { id: "turnson", label: "mode-switch wording", re: /\b(?:turns on|switches on|activates)\b/gi,
-    why: "No mode-switch wording. Write the condition, then what the character does." },
-  { id: "thebot", label: 'the word "bot"', re: /\bbot\b/gi,
-    why: "The card never talks about itself. The reader of these rules is the GameMaster." },
-  { id: "startsit", label: 'a sentence starting with "It"', re: /(?:^|(?<=[.!?]\s))It\s/g,
-    why: 'Never start a sentence with "It."' },
-  { id: "abstract", label: "abstract word", re: /\b(?:defiance|compliance|submission|devotion|obsession|possession|sweetness|warmth|spine|posture|agency|worldview|defenses|patterns|intent|perception|register|tension|leverage|dynamic|vibe|energy|essence|presence|emotional|evocative|consequential)\b/gi,
-    why: "Replace it with the act. \"Defiance\" becomes \"talks back\". \"Posture\" becomes the line that says what the character does first." },
-];
-
-// Mandatory on every card. The stat line, the time, and the rules that keep
-// the format intact, word for word.
-export const TRACKER_HEAD = `[Scene Continuity Tracker - MANDATORY
-End EVERY response with current scene state:
----
-
-⌚ Time: MM/DD/YYYY HH:MM AM/PM
-
----
-🤼
-(List every non-user character present, one per line, using the stat format.)
-Name; ♀ or ♂; ⧗ age; 📏 height; ☮ role/relationship to {{user}}; 👚 current clothing/state of dress; ☠ current position, posture, and action`;
-
-export const TRACKER_RULES = `RULES:
-- Update trackers only from events in the current reply.
-- Do not skip time unless {{user}} asks for it.
-- Track every NPC present in the scene.
-- Time uses the format MM/DD/YYYY HH:MM AM/PM.
-- Every tracker appears in every reply. Do not invent new trackers.
-- Follow the Tracker update rules below.
-- Do not change tracker format. Trackers with []:# must keep that formatting at all times, this is MANDATORY`;
-
-// The tracker kit. Tick what the card has something for. Each one has to
-// change what the GameMaster does, so a card keeps few of them.
-export const TRACKER_KIT = [
-  {
-    id: "relationship", icon: "❤", name: "Relationship", every: true,
-    what: "How the character feels about {{user}}, from 0% to 100%. At 0% {{user}} is a stranger. Positive interactions raise it very slowly, negative ones drop it much faster, and it can go below 0%, which is open hostility.",
-    label: "Relationship", start: "0%; stranger, nothing earned yet",
-    ruleHelp: "Use rough thresholds (\"around 25%\", \"around 50%\"), never exact numbers, and tie story beats to them. Where the Hard Rules lock how the character behaves, set the thresholds to match that lock.",
-  },
-  {
-    id: "plots", icon: "📋", name: "Plots", withPlots: true, note: false,
-    what: "One hidden line listing the active and closed plots by number. It comes with the plots and has no note.",
-    label: "Plots", start: "Active 1, 2; Closed none",
-    rule: "Plots: Active lists the two plots currently running, by number. When a plot ends, move its number to Closed, then add the next numbered plot that has not started to Active. Closed lists every ended plot by number. Never list a closed plot as Active.",
-  },
-  {
-    id: "threat", icon: "⚠", name: "Threat",
-    what: "Where an off-screen danger has got to, in plain words. Separate words for each way it can end. It only moves forward.",
-    label: "Threat", start: "",
-    ruleHelp: "Name the plain words it moves through, and what event in the scene moves it. It never goes backwards.",
-  },
-  {
-    id: "knows", icon: "🗝", name: "Knows",
-    what: "Everyone who has learned the secret. Starts as None, names are added and never removed. Any card with a secret wants this.",
-    label: "Knows", start: "None",
-    ruleHelp: "Say what counts as learning it — witnessed, told by somebody who was there, or physical evidence found. Names are added, never removed.",
-  },
+  { id: "atthe", label: "\"at the\"", re: /\bat the\b/gi, why: "Never write \"at the\". Use on, to, beneath, by." },
+  { id: "thebot", label: "\"the bot\"", re: /\bthe bot\b/gi, why: "The card never talks about itself." },
+  { id: "rape", label: "the word \"rape\"", re: /\brape[ds]?\b/gi, why: "Never in a card." },
+  { id: "turnson", label: "\"turns on\"", re: /\bturns on\b/gi, why: "Write the condition, then what the character does." },
+  { id: "startsit", label: "a sentence that starts with \"It\"", re: /(?:^|(?<=[.!?]\s))It\s/gm, why: "Name the thing instead." },
+  { id: "abstract", label: "abstract word", why: "Replace it with an act, an object, a number, or a sentence someone says.",
+    re: words("defiance compliance submission devotion obsession possession sweetness warmth spine posture agency worldview defenses patterns intent perception register tension leverage dynamic vibe energy essence presence emotional") },
+  { id: "names", label: "worn-out name", re: /\b(?:Marcus|Nate|Gideon|Vance|Kael|Elena|Hale|Voss)\b/g, why: "Every model reaches for this name. Pick another one." },
+  { id: "dash", label: "em-dash", re: /—(?!\s*age:)/g, why: "Let the sentence end." },
+  { id: "stock", label: "stock detail", re: /\b(?:tattoos?|tattooed|radiators?)\b/gi, why: "Every model reaches for this one. Pick another detail." },
+  { id: "subject", label: "\"the subject\"", re: /\bthe subject\b/gi, why: "Name the character." },
 ];
 
 // The tag vocabulary the sites actually use, pulled from Craveu's own

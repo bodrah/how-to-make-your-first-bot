@@ -1,7 +1,7 @@
 // Bring-your-own-key calls, straight from the browser to the vendor.
 // Every vendor here was checked to allow browser (CORS) requests; the key never
 // touches any server of ours, because there isn't one.
-import { MASTER_PROMPT } from "./master-prompt.js?v=f76ff3c9";
+import { MASTER_PROMPT } from "./master-prompt.js?v=00f04f04";
 
 export const VENDORS = {
   anthropic: {
@@ -224,9 +224,9 @@ function readChoice(data) {
 
 export function buildFileRequest({ file, lore, context, blanks, instruction }) {
   const user = [
-    "Here is the card this builder has assembled from everything the author filled in so far. The fixed lines in it come from the method's templates and are not yours to change.",
+    "Here is the card this builder has assembled from everything the author filled in so far. The fixed lines in it come from the method and are not yours to change.",
     "```\n" + file + "\n```",
-    lore ? `THE AUTHOR'S LORE — plain English notes that are NOT in the card. This is the raw material behind it. Use it; never paste it back word for word.\n${lore}` : "",
+    lore ? `THE AUTHOR'S LORE, plain English notes that are NOT in the card. This is the raw material behind it. Use it; never paste it back word for word.\n${lore}` : "",
     ...(context || []),
     blanks || "",
     instruction ? `WHAT THE AUTHOR ASKED FOR:\n${instruction}` : "",

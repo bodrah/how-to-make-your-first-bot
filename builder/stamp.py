@@ -11,7 +11,7 @@ cached copy of a file that had in fact changed.
 import re, hashlib, pathlib
 
 root = pathlib.Path(__file__).parent
-FILES = ("app.js", "ai.js", "fields.js", "hardrules.js", "templates.js",
+FILES = ("app.js", "ai.js", "fields.js", "card.js", "promo.js", "templates.js",
          "png.js", "zip.js", "master-prompt.js", "style.css")
 
 
@@ -22,21 +22,21 @@ def version():
         if not path.exists():
             continue
         # ignore the stamps themselves, or the hash chases its own tail
-        digest.update(re.sub(r"\?v=[a-z0-9]+", "", path.read_text()).encode())
+        digest.update(re.sub(r"\?v=[a-z0-9]+", "", path.read_text(encoding="utf-8")).encode())
     return digest.hexdigest()[:8]
 
 
 stamp = f"?v={version()}"
 
-html = (root / "index.html").read_text()
+html = (root / "index.html").read_text(encoding="utf-8")
 html = re.sub(r'(src="app\.js)(\?v=[^"]*)?"', rf'\1{stamp}"', html)
 html = re.sub(r'(href="style\.css)(\?v=[^"]*)?"', rf'\1{stamp}"', html)
-(root / "index.html").write_text(html)
+(root / "index.html").write_text(html, encoding="utf-8")
 
-for name in ("app.js", "ai.js", "hardrules.js"):
+for name in ("app.js", "ai.js", "card.js", "promo.js"):
     path = root / name
-    text = path.read_text()
+    text = path.read_text(encoding="utf-8")
     text = re.sub(r'(from "\./[a-z-]+\.js)(\?v=[^"]*)?"', rf'\1{stamp}"', text)
-    path.write_text(text)
+    path.write_text(text, encoding="utf-8")
 
 print("stamped", stamp)
